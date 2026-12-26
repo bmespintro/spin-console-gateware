@@ -5,11 +5,11 @@
 // tcl/block_design.tcl. Everything here runs on one clock, the 125 MHz ADC clock.
 //
 // So far this only contains the time base and the registers. The digital outputs do not
-// exist yet, so the digital state is always the idle state, and the LEDs show its
-// lowest eight bits.
+// exist yet, so the digital state is always the idle state.
 module spin_console #(
-  // Value of the VERSION register, set by the build (see scripts/version.py)
-  parameter integer GATEWARE_VERSION = 0
+  // Set by the build from the git tags, see scripts/version.py
+  parameter integer GATEWARE_VERSION = 0,    // value of the VERSION register
+  parameter integer RELEASE          = 0     // lowest bit of the ID register
 )(
   input  wire        aclk,
   input  wire        aresetn,        // synchronous, active low
@@ -62,16 +62,27 @@ module spin_console #(
     else          t_now <= t_now + 1'b1;
   end
 
+  // ---------------- LEDs ----------------
+  // The lower four belong to the CPU, the upper four show the status of our logic.
+  // LED 7 blinks about once per second while the 125 MHz clock runs. LED 6 will show a
+  // running sequence, LED 5 an error, and LED 4 is still free.
+  wire [3:0] led_status = {t_now[26], 3'b000};
+  wire [3:0] led_user;
+
+  assign led_o = {led_status, led_user};
+
   // ---------------- registers ----------------
+  wire [56:0] dna;
+  device_dna dna_reader (.clk(aclk), .rst(!aresetn), .dna(dna));
+
   wire [15:0] idle_dig;
   wire [15:0] out_state = idle_dig;    // until the digital synthesiser exists
 
-  registers #(.GATEWARE_VERSION(GATEWARE_VERSION)) regs (
+  registers #(.GATEWARE_VERSION(GATEWARE_VERSION), .RELEASE(RELEASE)) regs (
     .clk(aclk), .rst(!aresetn),
     .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_strb(wr_strb),
     .rd_en(rd_en), .rd_addr(rd_addr), .rd_data(rd_data),
+    .dna(dna), .led_status(led_status), .led_user(led_user),
     .t_now(t_now), .out_state(out_state), .idle_dig(idle_dig)
   );
-
-  assign led_o = out_state[7:0];
 endmodule

@@ -1,10 +1,10 @@
 # build.tcl - from the sources to a .bin file for the board, without the GUI.
 #
-#   vivado -mode batch -source tcl/build.tcl -tclargs PART DIR VERSION OUTPUT.bin
+#   vivado -mode batch -source tcl/build.tcl -tclargs PART DIR VERSION RELEASE OUTPUT.bin
 #
 # Any error stops the script, and Vivado then exits with an error code, so make stops too.
 
-lassign $argv part dir version bin
+lassign $argv part dir version release bin
 set reports [file dirname $dir]
 
 # Remove the old result first: after a failed build there must be no .bin to load

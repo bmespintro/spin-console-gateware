@@ -1,14 +1,15 @@
 # create_project.tcl - generate the Vivado project from the sources in this repository.
 #
-#   vivado -source tcl/create_project.tcl -tclargs PART DIR VERSION
+#   vivado -source tcl/create_project.tcl -tclargs PART DIR VERSION RELEASE
 #
 # PART is the FPGA, DIR the folder for the project, VERSION the value of the VERSION
-# register. The Makefile calls this script; tcl/build.tcl runs it too.
+# register, and RELEASE the lowest bit of the ID register (1 for a release, otherwise 0).
+# The Makefile calls this script; tcl/build.tcl runs it too.
 #
 # The project uses the files in rtl/, tb/ and xdc/ in place, without copying them. So
 # editing them in Vivado changes the repository, but everything else lives only in DIR.
 
-lassign $argv part dir version
+lassign $argv part dir version release
 set root [file normalize [file join [file dirname [info script]] ..]]
 
 if {![string match "2025.1*" [version -short]]} {

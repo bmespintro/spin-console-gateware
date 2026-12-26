@@ -18,8 +18,9 @@ PART_z7020 := xc7z020clg400-1
 RTL     := $(wildcard rtl/*.v)
 SOURCES := $(RTL) $(wildcard xdc/*.xdc tcl/*.tcl board/*.xml)
 TESTS   := $(patsubst tb/%.v,%,$(wildcard tb/tb_*.v))
+MODELS  := $(wildcard tb/models/*.v)
 
-# "1.2.3 16909056": the version as text and as the value of the VERSION register
+# "1.2.3 66051 1": the version as text, the VERSION register and the release bit in ID
 VERSION := $(shell python3 scripts/version.py)
 ifeq ($(VERSION),)
 $(error scripts/version.py failed)
@@ -36,7 +37,7 @@ build/spin-console-%.bin: $(SOURCES) build/version
 	@mkdir -p build/$*
 	$(VIVADO) -mode batch -notrace -log build/$*/vivado.log -journal build/$*/vivado.jou \
 	  -source tcl/build.tcl \
-	  -tclargs $(PART_$*) $(abspath build/$*/project) $(lastword $(VERSION)) $(abspath $@)
+	  -tclargs $(PART_$*) $(abspath build/$*/project) $(wordlist 2,3,$(VERSION)) $(abspath $@)
 
 # Only changes when the version does. Without this, tagging a commit after building it would
 # leave the old version in the bitstream, because no source file has changed.
@@ -55,7 +56,7 @@ project:
 	cd $(GUI) && env -u WAYLAND_DISPLAY $(VIVADO) $(if $(wildcard $(GUI)/project/spin_console.xpr),\
 	  project/spin_console.xpr,\
 	  -source $(abspath tcl/create_project.tcl) -tclargs $(PART_$(CHIP)) $(abspath $(GUI)/project) \
-	  $(lastword $(shell python3 scripts/version.py --dev)))
+	  $(wordlist 2,3,$(shell python3 scripts/version.py --dev)))
 
 # ---------------- board ----------------
 # One SSH connection does everything: store the file, detach the stock image's Linux drivers
@@ -70,14 +71,14 @@ load: build/spin-console-$(CHIP).bin
 
 # ---------------- checks without Vivado ----------------
 sim: $(TESTS)
-$(TESTS): %: tb/%.v $(RTL) $(wildcard tb/*.vh)
+$(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
 	@mkdir -p build/sim
-	iverilog -g2005 -Wall -I tb -o build/sim/$@.vvp $< $(RTL)
+	iverilog -g2005 -Wall -I tb -o build/sim/$@.vvp $< $(RTL) $(MODELS)
 	cd build/sim && vvp -n $@.vvp | tee $@.log
 	@grep -q '^PASS' build/sim/$@.log
 
 lint:
-	verilator --lint-only -Wall --top-module spin_console $(RTL)
+	verilator --lint-only -Wall --top-module spin_console $(RTL) $(MODELS)
 
 clean:
 	rm -rf build .Xil

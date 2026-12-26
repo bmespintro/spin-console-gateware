@@ -3,15 +3,18 @@
 //
 // "make sim" looks for the line that starts with PASS, so an aborted run counts as failed.
 module tb_spin_console;
-  localparam integer VERSION = 32'h0102_0300;   // 1.2.3, a tagged release
+  localparam integer VERSION = 32'h0001_0203;   // 1.2.3
 
-  // register offsets, see rtl/registers.v
-  localparam [18:0] ID        = 19'h000,
-                    T_NOW_LO  = 19'h020,
-                    T_NOW_HI  = 19'h024,
-                    IDLE_DIG  = 19'h048,
-                    OUT_STATE = 19'h054,
-                    VERSION_R = 19'h06C;
+  // register addresses, see rtl/registers.v
+  localparam [18:0] ID        = 19'h0_0000,
+                    DNA_LO    = 19'h0_0004,
+                    DNA_HI    = 19'h0_0008,
+                    LED       = 19'h0_0030,
+                    VERSION_R = 19'h0_006C,
+                    T_NOW_LO  = 19'h1_0020,
+                    T_NOW_HI  = 19'h1_0024,
+                    IDLE_DIG  = 19'h1_0048,
+                    OUT_STATE = 19'h1_0054;
 
   reg clk = 1'b0;
   always #4 clk = ~clk;                         // 125 MHz
@@ -27,7 +30,7 @@ module tb_spin_console;
   wire [31:0] rdata;
   wire [7:0]  led;
 
-  spin_console #(.GATEWARE_VERSION(VERSION)) dut (
+  spin_console #(.GATEWARE_VERSION(VERSION), .RELEASE(1)) dut (
     .aclk(clk), .aresetn(aresetn),
     .s_axi_awaddr(awaddr), .s_axi_awvalid(awvalid), .s_axi_awready(awready),
     .s_axi_wdata(wdata), .s_axi_wstrb(wstrb), .s_axi_wvalid(wvalid), .s_axi_wready(wready),
@@ -35,6 +38,16 @@ module tb_spin_console;
     .s_axi_araddr(araddr), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
     .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(rready),
     .led_o(led)
+  );
+
+  // the same registers in a development build, listening to the same reads
+  wire [31:0] dev_data;
+  registers #(.GATEWARE_VERSION(VERSION), .RELEASE(0)) dev_build (
+    .clk(clk), .rst(!aresetn),
+    .wr_en(1'b0), .wr_addr(19'd0), .wr_data(32'd0), .wr_strb(4'd0),
+    .rd_en(dut.rd_en), .rd_addr(dut.rd_addr), .rd_data(dev_data),
+    .dna(57'd0), .led_status(4'd0), .led_user(),
+    .t_now(48'd0), .out_state(16'd0), .idle_dig()
   );
 
   `include "axi_bfm.vh"
@@ -61,27 +74,44 @@ module tb_spin_console;
     #1 aresetn = 1'b1;
 
     // identification; writing to it must change nothing
-    axi_read(ID, v);        check("ID", v, 32'h5053_0002);
+    axi_read(ID, v);        check("ID of a release", v, 32'h5350_4301);
+    check("ID of a development build", dev_data, 32'h5350_4300);
     axi_read(VERSION_R, v); check("VERSION", v, VERSION);
     axi_write(ID, 32'hFFFF_FFFF, 4'hF);
     axi_write(VERSION_R, 32'hFFFF_FFFF, 4'hF);
-    axi_read(ID, v);        check("ID after a write", v, 32'h5053_0002);
+    axi_read(ID, v);        check("ID after a write", v, 32'h5350_4301);
     axi_read(VERSION_R, v); check("VERSION after a write", v, VERSION);
 
-    // the idle state reaches the digital state and the LEDs
+    // the device DNA reads 0 until all 57 bits have arrived
+    axi_read(DNA_LO, v);    check("DNA_LO too early", v, 32'h0);
+    repeat (57 * 16) @(posedge clk);
+    axi_read(DNA_LO, v);    check("DNA_LO", v, 32'h89AB_CDEF);
+    axi_read(DNA_HI, v);    check("DNA_HI", v, 32'h0123_4567);
+
+    // LEDs 3:0 belong to the CPU, 7:4 show the status and are write-protected
+    axi_write(LED, 32'hFFFF_FFF5, 4'hF);
+    axi_read(LED, v);       check("LED", v, 32'h0000_0005);
+    check("LED pins", {24'd0, led}, 32'h05);
+    @(negedge clk) dut.t_now = 48'h0000_0400_0000;
+    axi_write(LED, 32'h0000_000A, 4'hF);
+    axi_read(LED, v);       check("LED with the clock LED on", v, 32'h0000_008A);
+    check("LED pins", {24'd0, led}, 32'h8A);
+
+    // the idle state reaches the digital state
     axi_read(IDLE_DIG, v);  check("IDLE_DIG after reset", v, 32'h0);
     axi_write(IDLE_DIG, 32'hDEAD_12A5, 4'hF);
     axi_read(IDLE_DIG, v);  check("IDLE_DIG", v, 32'h0000_12A5);
     axi_read(OUT_STATE, v); check("OUT_STATE", v, 32'h0000_12A5);
-    check("LEDs", {24'd0, led}, 32'hA5);
     axi_write(IDLE_DIG, 32'h0000_00FF, 4'b0001);
     axi_read(IDLE_DIG, v);  check("IDLE_DIG after a byte write", v, 32'h0000_12A5);
 
-    // addresses without a register are answered, inside and outside the register block
-    axi_read(19'h00070, v); check("unused offset", v, 32'h0);
-    axi_read(19'h01048, v); check("IDLE_DIG + 4 KB", v, 32'h0);
-    axi_write(19'h40048, 32'h0, 4'hF);
-    axi_read(IDLE_DIG, v);  check("IDLE_DIG after a stray write", v, 32'h0000_12A5);
+    // addresses without a register are answered and change nothing
+    axi_read(19'h0_0048, v); check("IDLE_DIG in the wrong block", v, 32'h0);
+    axi_read(19'h1_1048, v); check("IDLE_DIG + 4 KB", v, 32'h0);
+    axi_write(19'h5_0048, 32'h0, 4'hF);
+    axi_write(19'h1_0030, 32'h0, 4'hF);
+    axi_read(IDLE_DIG, v);   check("IDLE_DIG after stray writes", v, 32'h0000_12A5);
+    axi_read(LED, v);        check("LED after stray writes", v, 32'h0000_008A);
 
     // the clock counts every cycle: compare it with the simulation time
     axi_read(T_NOW_LO, t0); lo = $time / 8;

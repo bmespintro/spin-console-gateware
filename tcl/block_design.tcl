@@ -1,6 +1,6 @@
 # block_design.tcl - the parts around our logic: processor, clock, reset and AXI.
 #
-# Called by create_project.tcl, which sets $root and $version.
+# Called by create_project.tcl, which sets $root, $version and $release.
 #
 #   adc_clk pins -> PLL -> 125 MHz for everything below
 #   ARM (M_AXI_GP0, AXI3) -> protocol converter -> spin_console (AXI4-Lite)
@@ -41,7 +41,8 @@ connect_bd_net [get_bd_pins pll/locked]       [get_bd_pins reset/dcm_locked]
 # ---------------- our logic ----------------
 create_bd_port -dir O -from 7 -to 0 led_o
 create_bd_cell -type module -reference spin_console spin_console_0
-set_property CONFIG.GATEWARE_VERSION $version [get_bd_cells spin_console_0]
+set_property -dict [list CONFIG.GATEWARE_VERSION $version CONFIG.RELEASE $release] \
+  [get_bd_cells spin_console_0]
 connect_bd_net [get_bd_pins spin_console_0/led_o] [get_bd_ports led_o]
 
 # ---------------- AXI ----------------

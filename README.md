@@ -31,13 +31,24 @@ The build stops with an error if the timing is not met. The reports are in `buil
 | --- | --- |
 | `rtl/spin_console.v` | top module of our logic |
 | `rtl/registers.v` | registers that the CPU can access |
+| `rtl/device_dna.v` | reads the device DNA, a number that identifies the FPGA |
 | `rtl/axil_bridge.v` | turns the AXI4-Lite protocol into simple read and write pulses |
-| `tb/` | testbenches, one `tb_*.v` file each |
+| `tb/` | testbenches, one `tb_*.v` file each, and models of Xilinx primitives in `tb/models/` |
 | `xdc/` | pins and timing constraints |
 | `tcl/block_design.tcl` | processor, clock, reset and AXI around our logic |
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |
 | `scripts/version.py` | version number from the git tags |
 | `board/red_pitaya.xml` | processor settings for the Red Pitaya |
+
+## Register map
+`rtl/registers.v` lists the registers that exist so far. They are in a 512 KB window at `0x4000_0000`:
+
+| Address | Contents |
+| --- | --- |
+| `0x4000_0000` | housekeeping, with the same offsets as Red Pitaya's stock v0.94 image |
+| `0x4001_0000` | sequencer |
+
+So `ID` (`0x000`), the device DNA (`0x004`, `0x008`) and the LEDs (`0x030`) are where stock tools expect them. Unlike in v0.94, software can only switch LEDs 0 to 3, and LEDs 4 to 7 show the status of the gateware. LED 7 blinks while the clock runs. Offsets of v0.94 registers that do not exist here read 0, and must not be used for anything else.
 
 ## Versions and releases
 The gateware has its own version number, separate from the driver's. It follows semantic versioning:
@@ -46,7 +57,7 @@ The gateware has its own version number, separate from the driver's. It follows 
 - **minor:** something was added and existing software keeps working
 - **patch:** only bugs were fixed
 
-Before 1.0.0, minor versions may break software too. The version comes from the last git tag and can be read from the `VERSION` register. Builds of anything but a clean, tagged commit are marked as development builds. To make a release:
+Before 1.0.0, minor versions may break software too. The version comes from the last git tag and can be read from the `VERSION` register, for example `0x00010203` for 1.2.3. Bit 0 of the `ID` register is 1 for a release, and 0 if the build was anything but a clean, tagged commit. To make a release:
 
 ```bash
 git tag v0.1.0
