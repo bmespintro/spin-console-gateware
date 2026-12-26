@@ -1,0 +1,36 @@
+# Builds the pages in docs/ and publishes them on GitHub Pages after every push to main.
+# Needs "Source: GitHub Actions" in the repository settings, under Pages.
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# never publish two versions at the same time
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r docs/requirements.txt
+      - run: make docs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/docs
+      - uses: actions/deploy-pages@v5
+        id: deployment

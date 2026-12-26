@@ -1,33 +1,16 @@
 `timescale 1ns / 1ps
 // registers.v - all registers that the CPU can access.
 //
-// Offsets, names and meanings come from the register tables in the sequencer spec. Only
-// the ones below exist so far. Addresses are relative to 0x4000_0000.
+// docs/registers.md describes them. Change it together with this file: "make lint" checks
+// that the names, addresses and access types match.
 //
-// Housekeeping, 0x0_0000: same offsets as in Red Pitaya's stock image, v0.94
+// Two rules for the housekeeping block, which has the same offsets as Red Pitaya's stock
+// image, v0.94: ID and VERSION must keep their offsets forever, because they tell the driver
+// whether it understands the rest. And do not use the offsets of other v0.94 registers for
+// anything else.
 //
-// Offset  Name       Access  Meaning
-// 0x000   ID         R       31:8 "SPC" in ASCII, bit 0 is 1 for a release as in v0.94
-// 0x004   DNA_LO     R       device DNA, bits 31:0
-// 0x008   DNA_HI     R       bits 56:32
-// 0x030   LED        R/W     state of the LEDs; 7:4 show the status and ignore writes
-// 0x06C   VERSION    R       23:16 major, 15:8 minor, 7:0 patch
-//
-// Two things differ from v0.94: there, the CPU controls all eight LEDs, and there is no
-// VERSION, which is in a gap of the stock layout. ID and VERSION must keep their offsets
-// forever: they tell the driver whether it understands the rest. Do not use the offsets of
-// other v0.94 registers for anything else.
-//
-// Sequencer, 0x1_0000
-//
-// Offset  Name       Access  Meaning
-// 0x020   T_NOW_LO   R       clock cycles since reset, bits 31:0; also latches T_NOW_HI
-// 0x024   T_NOW_HI   R       bits 47:32, from the moment T_NOW_LO was last read
-// 0x048   IDLE_DIG   R/W     digital idle state, bits 15:0
-// 0x054   OUT_STATE  R       current digital state, bits 15:0
-//
-// All other addresses read 0 and ignore writes, and so do writes of less than a full
-// 32-bit word.
+// Addresses without a register read 0 and ignore writes, and so do writes of less than a
+// full 32-bit word.
 module registers #(
   parameter integer GATEWARE_VERSION = 0,
   parameter integer RELEASE = 0
@@ -54,6 +37,7 @@ module registers #(
   input  wire [15:0] out_state,
   output reg  [15:0] idle_dig
 );
+  // relative to 0x4000_0000
   localparam [18:0] HOUSEKEEPING = 19'h0_0000,
                     SEQUENCER    = 19'h1_0000;
 

@@ -5,7 +5,8 @@
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
 #   make load HOST=...      build if needed, then load it onto a board over SSH
 #   make sim                run the testbenches (needs Icarus Verilog)
-#   make lint               check the Verilog (needs Verilator)
+#   make lint               check the Verilog (needs Verilator) and docs/registers.md
+#   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
 
 VIVADO ?= vivado
@@ -26,7 +27,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) project load sim $(TESTS) lint clean FORCE
+.PHONY: all $(CHIPS) project load sim $(TESTS) lint docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -78,7 +79,14 @@ $(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
 	@grep -q '^PASS' build/sim/$@.log
 
 lint:
+	python3 scripts/check_registers.py
 	verilator --lint-only -Wall --top-module spin_console $(RTL) $(MODELS)
+
+# ---------------- documentation ----------------
+# GitHub does the same after every push to main, see .github/workflows/docs.yml
+docs:
+	python3 scripts/check_registers.py
+	python3 -m sphinx -W -b html docs build/docs
 
 clean:
 	rm -rf build .Xil

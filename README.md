@@ -38,17 +38,20 @@ The build stops with an error if the timing is not met. The reports are in `buil
 | `tcl/block_design.tcl` | processor, clock, reset and AXI around our logic |
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |
 | `scripts/version.py` | version number from the git tags |
+| `scripts/check_registers.py` | compares the register map with the Verilog |
+| `docs/` | documentation |
 | `board/red_pitaya.xml` | processor settings for the Red Pitaya |
 
-## Register map
-`rtl/registers.v` lists the registers that exist so far. They are in a 512 KB window at `0x4000_0000`:
+## Documentation
+The [register map](docs/registers.md) lists everything that software can read and write. It is written by hand, and `make lint` checks it against `rtl/registers.v`.
 
-| Address | Contents |
-| --- | --- |
-| `0x4000_0000` | housekeeping, with the same offsets as Red Pitaya's stock v0.94 image |
-| `0x4001_0000` | sequencer |
+The pages in `docs/` are also published as [a website](https://bmespintro.github.io/spin-console-gateware/) after every push to `main`. To build it yourself:
 
-So `ID` (`0x000`), the device DNA (`0x004`, `0x008`) and the LEDs (`0x030`) are where stock tools expect them. Unlike in v0.94, software can only switch LEDs 0 to 3, and LEDs 4 to 7 show the status of the gateware. LED 7 blinks while the clock runs. Offsets of v0.94 registers that do not exist here read 0, and must not be used for anything else.
+```bash
+python3 -m venv ~/.venvs/docs && source ~/.venvs/docs/bin/activate
+pip install -r docs/requirements.txt
+make docs                               # then open build/docs/index.html
+```
 
 ## Versions and releases
 The gateware has its own version number, separate from the driver's. It follows semantic versioning:
