@@ -4,11 +4,11 @@
 #
 # Any error stops the script, and Vivado then exits with an error code, so make stops too.
 
-lassign $argv part dir version release bin
-set reports [file dirname $dir]
+lassign $argv sc_part sc_dir sc_version sc_release sc_bin
+set sc_reports [file dirname $sc_dir]
 
 # Remove the old result first: after a failed build there must be no .bin to load
-file delete -force $bin
+file delete -force $sc_bin
 
 source [file join [file dirname [info script]] create_project.tcl]
 
@@ -17,7 +17,7 @@ wait_on_run impl_1
 
 # Each run has its own log, so collect the critical warnings before anything else fails
 set criticals {}
-foreach log [glob -nocomplain $dir/spin_console.runs/*/runme.log] {
+foreach log [glob -nocomplain $sc_dir/spin_console.runs/*/runme.log] {
   set file [open $log]
   foreach line [split [read $file] "\n"] {
     if {[string match "CRITICAL WARNING*" $line]} { lappend criticals $line }
@@ -28,25 +28,25 @@ puts "\nCritical warnings: [llength $criticals]"
 foreach line $criticals { puts "  $line" }
 
 if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} {
-  error "the build failed, see the logs in $dir/spin_console.runs"
+  error "the build failed, see the logs in $sc_dir/spin_console.runs"
 }
 
 # Vivado writes a bitstream even if the logic is too slow for the clock. Such a design may
 # seem to work and then fail now and then, so do not let it out.
 open_run impl_1
-report_utilization -file $reports/utilization.rpt
-report_timing_summary -file $reports/timing.rpt
-set file [open $reports/timing.rpt]
+report_utilization -file $sc_reports/utilization.rpt
+report_timing_summary -file $sc_reports/timing.rpt
+set file [open $sc_reports/timing.rpt]
 set timing [read $file]
 close $file
 if {![string match "*All user specified timing constraints are met.*" $timing]} {
-  error "timing is not met, see $reports/timing.rpt"
+  error "timing is not met, see $sc_reports/timing.rpt"
 }
 
 # The boards load a .bin: the .bit without its header, and with the bytes of every 32-bit
 # word in reverse order
 write_cfgmem -force -format BIN -interface SMAPx32 -disablebitswap \
-  -loadbit "up 0x0 $dir/spin_console.runs/impl_1/system_wrapper.bit" -file $bin
+  -loadbit "up 0x0 $sc_dir/spin_console.runs/impl_1/system_wrapper.bit" -file $sc_bin
 
 puts "Timing met, [get_property SLACK [get_timing_paths]] ns to spare"
-puts "Wrote $bin"
+puts "Wrote $sc_bin"

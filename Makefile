@@ -47,14 +47,14 @@ build/version: FORCE
 	@echo "$(VERSION)" | cmp -s - $@ || echo "$(VERSION)" > $@
 
 # ---------------- GUI ----------------
-# Opens the project if it exists, otherwise generates it. After changes in tcl/, or to add
+# Opens the project if it is complete, otherwise generates it. After changes in tcl/, or to add
 # new source files, delete build/gui-* to generate it again.
 # On Wayland, the Java in Vivado 2025.1 can freeze when it opens a menu. Without
 # WAYLAND_DISPLAY it draws its menus through X11 instead.
 GUI := build/gui-$(CHIP)
 project:
 	@mkdir -p $(GUI)
-	cd $(GUI) && env -u WAYLAND_DISPLAY $(VIVADO) $(if $(wildcard $(GUI)/project/spin_console.xpr),\
+	cd $(GUI) && env -u WAYLAND_DISPLAY $(VIVADO) $(if $(wildcard $(GUI)/project/complete),\
 	  project/spin_console.xpr,\
 	  -source $(abspath tcl/create_project.tcl) -tclargs $(PART_$(CHIP)) $(abspath $(GUI)/project) \
 	  $(wordlist 2,3,$(shell python3 scripts/version.py --dev)))
