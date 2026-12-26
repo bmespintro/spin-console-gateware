@@ -1,0 +1,8 @@
+# Everything that is generated goes into build/
+build/
+
+# Vivado leaves these in the folder it was started from
+.Xil/
+*.jou
+*.log
+*.str

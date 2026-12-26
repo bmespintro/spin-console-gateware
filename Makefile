@@ -1,0 +1,83 @@
+# spin-console gateware
+#
+#   make                    build the bitstreams for both boards (needs Vivado 2025.1)
+#   make z7010              build only one of them (z7010 or z7020)
+#   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
+#   make load HOST=...      build if needed, then load it onto a board over SSH
+#   make sim                run the testbenches (needs Icarus Verilog)
+#   make lint               check the Verilog (needs Verilator)
+#   make clean              delete everything that was generated
+
+VIVADO ?= vivado
+CHIP   ?= z7010
+
+CHIPS      := z7010 z7020
+PART_z7010 := xc7z010clg400-1
+PART_z7020 := xc7z020clg400-1
+
+RTL     := $(wildcard rtl/*.v)
+SOURCES := $(RTL) $(wildcard xdc/*.xdc tcl/*.tcl board/*.xml)
+TESTS   := $(patsubst tb/%.v,%,$(wildcard tb/tb_*.v))
+
+# "1.2.3 16909056": the version as text and as the value of the VERSION register
+VERSION := $(shell python3 scripts/version.py)
+ifeq ($(VERSION),)
+$(error scripts/version.py failed)
+endif
+
+.PHONY: all $(CHIPS) project load sim $(TESTS) lint clean FORCE
+
+all: $(CHIPS)
+$(CHIPS): %: build/spin-console-%.bin
+
+# ---------------- bitstreams ----------------
+# build/z7010/ gets the Vivado project, the log and the timing and utilization reports
+build/spin-console-%.bin: $(SOURCES) build/version
+	@mkdir -p build/$*
+	$(VIVADO) -mode batch -notrace -log build/$*/vivado.log -journal build/$*/vivado.jou \
+	  -source tcl/build.tcl \
+	  -tclargs $(PART_$*) $(abspath build/$*/project) $(lastword $(VERSION)) $(abspath $@)
+
+# Only changes when the version does. Without this, tagging a commit after building it would
+# leave the old version in the bitstream, because no source file has changed.
+build/version: FORCE
+	@mkdir -p build
+	@echo "$(VERSION)" | cmp -s - $@ || echo "$(VERSION)" > $@
+
+# ---------------- GUI ----------------
+# Opens the project if it exists, otherwise generates it. After changes in tcl/, or to add
+# new source files, delete build/gui-* to generate it again.
+# On Wayland, the Java in Vivado 2025.1 can freeze when it opens a menu. Without
+# WAYLAND_DISPLAY it draws its menus through X11 instead.
+GUI := build/gui-$(CHIP)
+project:
+	@mkdir -p $(GUI)
+	cd $(GUI) && env -u WAYLAND_DISPLAY $(VIVADO) $(if $(wildcard $(GUI)/project/spin_console.xpr),\
+	  project/spin_console.xpr,\
+	  -source $(abspath tcl/create_project.tcl) -tclargs $(PART_$(CHIP)) $(abspath $(GUI)/project) \
+	  $(lastword $(shell python3 scripts/version.py --dev)))
+
+# ---------------- board ----------------
+# One SSH connection does everything: store the file, detach the stock image's Linux drivers
+# from the FPGA, load the file and check the result, because fpgautil reports success even
+# if it fails. Close the Red Pitaya web apps first.
+load: build/spin-console-$(CHIP).bin
+	@test -n "$(HOST)" || { echo "usage: make load HOST=rp-xxxxxx.local [CHIP=z7020]"; exit 1; }
+	ssh root@$(HOST) 'cat > /root/spin-console.bin && \
+	  { /opt/redpitaya/sbin/rmoverlay.sh; /opt/redpitaya/bin/fpgautil -b /root/spin-console.bin; \
+	    state=$$(cat /sys/class/fpga_manager/fpga0/state); echo "FPGA state: $$state"; \
+	    [ "$$state" = operating ]; }' < $<
+
+# ---------------- checks without Vivado ----------------
+sim: $(TESTS)
+$(TESTS): %: tb/%.v $(RTL) $(wildcard tb/*.vh)
+	@mkdir -p build/sim
+	iverilog -g2005 -Wall -I tb -o build/sim/$@.vvp $< $(RTL)
+	cd build/sim && vvp -n $@.vvp | tee $@.log
+	@grep -q '^PASS' build/sim/$@.log
+
+lint:
+	verilator --lint-only -Wall --top-module spin_console $(RTL)
+
+clean:
+	rm -rf build .Xil
