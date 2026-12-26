@@ -5,9 +5,9 @@
 // that the names, addresses and access types match.
 //
 // Two rules for the housekeeping block, which has the same offsets as Red Pitaya's stock
-// image, v0.94: ID and VERSION must keep their offsets forever, because they tell the driver
-// whether it understands the rest. And do not use the offsets of other v0.94 registers for
-// anything else.
+// image, v0.94: ID and VERSION must keep their offsets forever (from v1, at least),
+// because they tell the driver whether it understands the rest.
+// And do not use the offsets of other v0.94 registers for anything else.
 //
 // Addresses without a register read 0 and ignore writes, and so do writes of less than a
 // full 32-bit word.
@@ -29,7 +29,7 @@ module registers #(
 
   // housekeeping
   input  wire [56:0] dna,
-  input  wire [3:0]  led_status,     // LEDs 7:4, controlled by our logic
+  input  wire [3:0]  led_status,     // LEDs 7:4, controlled by FPGA logic
   output reg  [3:0]  led_user,       // LEDs 3:0, controlled by the CPU
 
   // sequencer
@@ -60,14 +60,14 @@ module registers #(
 
   // ---------------- writes ----------------
   always @(posedge clk) begin
-    if (rst) begin
+    if (rst) begin                                 // reset output wires
       led_user <= 4'd0;
       idle_dig <= 16'd0;
-    end else if (wr_en && wr_strb == 4'hF) begin
+    end else if (wr_en && wr_strb == 4'hF) begin   // process incoming write operations
       case (wr_addr)
-        LED:      led_user <= wr_data[3:0];
-        IDLE_DIG: idle_dig <= wr_data[15:0];
-        default: ;
+        LED:      led_user <= wr_data[3:0];        // put the 4 low bits of the input data into led_user
+        IDLE_DIG: idle_dig <= wr_data[15:0];       // put the lower 16 bits of the input into idle_dig
+        default: ;                                 // sinkhole all other writes
       endcase
     end
   end
@@ -83,19 +83,19 @@ module registers #(
       t_now_hi <= 16'd0;
     end else if (rd_en) begin
       case (rd_addr)
-        ID:        rd_data <= ID_VALUE;
-        DNA_LO:    rd_data <= dna[31:0];
-        DNA_HI:    rd_data <= {7'd0, dna[56:32]};
-        LED:       rd_data <= {24'd0, led_status, led_user};
-        VERSION:   rd_data <= GATEWARE_VERSION;
+        ID:        rd_data <= ID_VALUE;                       // output the ID
+        DNA_LO:    rd_data <= dna[31:0];                      // output the low bits of the DNA
+        DNA_HI:    rd_data <= {7'd0, dna[56:32]};             // output the high bits of the DNA, pad with 0
+        LED:       rd_data <= {24'd0, led_status, led_user};  // output the concatenated LED states, pad with 0
+        VERSION:   rd_data <= GATEWARE_VERSION;               // output version
         T_NOW_LO: begin
-          rd_data  <= t_now[31:0];
-          t_now_hi <= t_now[47:32];
+          rd_data  <= t_now[31:0];                            // output the low bits of the timer
+          t_now_hi <= t_now[47:32];                           // store the high bits for subsequent readout
         end
-        T_NOW_HI:  rd_data <= {16'd0, t_now_hi};
-        IDLE_DIG:  rd_data <= {16'd0, idle_dig};
-        OUT_STATE: rd_data <= {16'd0, out_state};
-        default:   rd_data <= 32'd0;
+        T_NOW_HI:  rd_data <= {16'd0, t_now_hi};              // output the stored high bits of the timer, pad with 0
+        IDLE_DIG:  rd_data <= {16'd0, idle_dig};              // output idle digital state
+        OUT_STATE: rd_data <= {16'd0, out_state};             // output out state
+        default:   rd_data <= 32'd0;                          // return zero for invalid reads
       endcase
     end
   end

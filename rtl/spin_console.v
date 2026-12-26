@@ -58,26 +58,30 @@ module spin_console #(
   reg [47:0] t_now;
 
   always @(posedge aclk) begin
-    if (!aresetn) t_now <= 48'd0;
-    else          t_now <= t_now + 1'b1;
+    if (!aresetn) t_now <= 48'd0;           // reset clock on reset signal
+    else          t_now <= t_now + 1'b1;    // increment otherwise
   end
 
   // ---------------- LEDs ----------------
   // The lower four belong to the CPU, the upper four show the status of our logic.
-  // LED 7 blinks about once per second while the 125 MHz clock runs. LED 6 will show a
-  // running sequence, LED 5 an error, and LED 4 is still free.
+  // LED 7 blinks about once per second while the 125 MHz clock runs, others are 0 for now.
+  // LED 6 will show a running sequence, LED 5 an error, and LED 4 is still free.
   wire [3:0] led_status = {t_now[26], 3'b000};
   wire [3:0] led_user;
-
-  assign led_o = {led_status, led_user};
+  
+  // concatenate the user and system LED wires for the output
+  assign led_o = {led_status, led_user}; 
 
   // ---------------- registers ----------------
+  // Connect the device DNA to the dna wire
   wire [56:0] dna;
   device_dna dna_reader (.clk(aclk), .rst(!aresetn), .dna(dna));
 
+  // idle digital outputs
   wire [15:0] idle_dig;
   wire [15:0] out_state = idle_dig;    // until the digital synthesiser exists
 
+  // tie the config qires into the register handler
   registers #(.GATEWARE_VERSION(GATEWARE_VERSION), .RELEASE(RELEASE)) regs (
     .clk(aclk), .rst(!aresetn),
     .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_strb(wr_strb),

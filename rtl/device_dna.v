@@ -19,37 +19,40 @@ module device_dna #(
   input  wire        rst,        // synchronous, active high
   output wire [56:0] dna         // 0 until it is complete, 7.3 us after the reset
 );
-  reg  [3:0]  phase;             // position within one slow clock period
-  reg  [5:0]  count;             // bits read so far
-  reg  [56:0] bits;
-  reg         slow_clk;
+  reg  [3:0]  phase;             // phase within the divided clock
+  reg  [5:0]  count;             // number of bits read so far
+  reg  [56:0] bits;              // collects bits and holds the finished string
+  reg         slow_clk;          // divided clock source
   wire        dout;
 
-  wire done = count == 6'd57;
+  wire done = count == 6'd57;    // raise the done flag if the count reaches 57
 
   always @(posedge clk) begin
-    if (rst) begin
+    if (rst) begin                     // zero out conters on reset
       phase    <= 4'd0;
       count    <= 6'd0;
       bits     <= 57'd0;
       slow_clk <= 1'b0;
-    end else if (!done) begin
-      phase    <= phase + 1'b1;
-      slow_clk <= phase[3];      // low for 8 cycles, then high for 8 cycles
-      if (phase == 4'd15) begin
-        bits  <= {bits[55:0], dout};
-        count <= count + 1'b1;
+    end else if (!done) begin          // if not reset and not done,
+      phase    <= phase + 1'b1;        // increment phase on every fast clock cycle
+      slow_clk <= phase[3];            // low for 8 cycles, then high for 8 cycles
+      if (phase == 4'd15) begin        // when the phase is 15 (slow_clk is about to go low),
+        bits  <= {bits[55:0], dout};   // shift bits register up and concatenate the new bit
+        count <= count + 1'b1;         // increment counter
       end
     end
   end
 
+  // attach to the DNA_PORT module
   DNA_PORT #(.SIM_DNA_VALUE(SIM_DNA)) dna_port (
-    .CLK(slow_clk),
+    .CLK(slow_clk),              // feed it the slow clock
     .READ(count == 6'd0),        // load the number in the first period,
     .SHIFT(count != 6'd0),       // move on by one bit in all others
-    .DIN(1'b0),
-    .DOUT(dout)
+    .DIN(1'b0),                  // don't append anything to the shift register
+    .DOUT(dout)                  // grab the output to then append to our own wire
   );
 
+  // the output wire is switched to the completed readout
+  // intermediate states are not emitted
   assign dna = done ? bits : 57'd0;
 endmodule
