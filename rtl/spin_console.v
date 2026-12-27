@@ -34,7 +34,8 @@ module spin_console #(
   input  wire        s_axi_rready,
 
   // board
-  output wire [7:0]  led_o
+  output wire [7:0]  led_o,
+  output wire [7:0]  dio_o
 );
   // ---------------- AXI4-Lite to a simple register bus ----------------
   wire        wr_en, rd_en;
@@ -77,16 +78,34 @@ module spin_console #(
   wire [56:0] dna;
   device_dna dna_reader (.clk(aclk), .rst(!aresetn), .dna(dna));
 
-  // idle digital outputs
-  wire [15:0] idle_dig;
-  wire [15:0] out_state = idle_dig;    // until the digital synthesiser exists
+  // digital outputs
+  wire [15:0] digital_idle;
+  wire [15:0] digital_out;
+  reg [7:0]  digital_phys = 8'h0;
+  //reg [7:0]  digital_virt = 8'h0;
+  
+  digitalio digitalio (
+    .clk(aclk),
+    .rst(!aresetn),
+    .idle(digital_idle),
+    .t_now(t_now),
+    .out(digital_out)
+  );
+  
+  // Store the DIO state on clock edges
+  always @(posedge aclk) begin
+    digital_phys <= digital_out[7:0];
+    //digital_virt <= digital_out[15:8];
+  end
+  
+  assign dio_o = digital_phys;
 
-  // tie the config qires into the register handler
+  // tie the config wires into the register handler
   registers #(.GATEWARE_VERSION(GATEWARE_VERSION), .RELEASE(RELEASE)) regs (
     .clk(aclk), .rst(!aresetn),
     .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_strb(wr_strb),
     .rd_en(rd_en), .rd_addr(rd_addr), .rd_data(rd_data),
     .dna(dna), .led_status(led_status), .led_user(led_user),
-    .t_now(t_now), .out_state(out_state), .idle_dig(idle_dig)
+    .t_now(t_now), .out_state(digital_out), .idle_dig(digital_idle)
   );
 endmodule

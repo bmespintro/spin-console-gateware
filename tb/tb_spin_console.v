@@ -29,6 +29,8 @@ module tb_spin_console;
   wire [1:0]  bresp, rresp;
   wire [31:0] rdata;
   wire [7:0]  led;
+  wire [7:0]  dio;
+  integer i;
 
   spin_console #(.GATEWARE_VERSION(VERSION), .RELEASE(1)) dut (
     .aclk(clk), .aresetn(aresetn),
@@ -37,7 +39,7 @@ module tb_spin_console;
     .s_axi_bresp(bresp), .s_axi_bvalid(bvalid), .s_axi_bready(bready),
     .s_axi_araddr(araddr), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
     .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(rready),
-    .led_o(led)
+    .led_o(led), .dio_o(dio)
   );
 
   // the same registers in a development build, listening to the same reads
@@ -99,7 +101,16 @@ module tb_spin_console;
 
     // the idle state reaches the digital state
     axi_read(IDLE_DIG, v);  check("IDLE_DIG after reset", v, 32'h0);
+    // Check dio one pin at a time, so that swapped pins show up
+    for (i = 0; i < 8; i = i + 1) begin
+        axi_write(IDLE_DIG, 32'd1 << i, 4'hF);
+        @(posedge clk) #1;              // the pin register follows one cycle later
+        check("DIO pin", {24'd0, dio}, 32'd1 << i);
+    end
     axi_write(IDLE_DIG, 32'hDEAD_12A5, 4'hF);
+    // Check that the idle state propagated to the dio pins
+    @(posedge clk) #1; 
+    check("DIO pins", {24'd0, dio}, 32'hA5);
     axi_read(IDLE_DIG, v);  check("IDLE_DIG", v, 32'h0000_12A5);
     axi_read(OUT_STATE, v); check("OUT_STATE", v, 32'h0000_12A5);
     axi_write(IDLE_DIG, 32'h0000_00FF, 4'b0001);

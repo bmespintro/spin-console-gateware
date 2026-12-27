@@ -45,6 +45,10 @@ set_property -dict [list CONFIG.GATEWARE_VERSION $sc_version CONFIG.RELEASE $sc_
   [get_bd_cells spin_console_0]
 connect_bd_net [get_bd_pins spin_console_0/led_o] [get_bd_ports led_o]
 
+# Digital outputs
+create_bd_port -dir O -from 7 -to 0 dio_o
+connect_bd_net [get_bd_pins spin_console_0/dio_o] [get_bd_ports dio_o]
+
 # ---------------- AXI ----------------
 # The converter does not look at addresses, so spin_console gets every access to GP0
 # (0x4000_0000 to 0x7FFF_FFFF) and answers it. The 512 KB window repeats over that range.

@@ -28,9 +28,9 @@ These registers are at the same addresses as in v0.94, Red Pitaya's stock bitstr
 | `0x4000_0030` | [LED](#led) | R/W | 0 | state of the LEDs |
 | `0x4000_006C` | [VERSION](#version) | R | fixed | gateware version |
 
-`ID` and `VERSION` keep their addresses in all future versions. Software needs them to find out whether it knows the other registers.
+`ID` and `VERSION` keep their addresses in all future versions, starting from the v1 release. Software needs them to find out whether it knows the other registers.
 
-### ID
+### `ID`
 
 | Bits | Contents |
 | --- | --- |
@@ -40,11 +40,11 @@ These registers are at the same addresses as in v0.94, Red Pitaya's stock bitstr
 
 So a release reads `0x5350_4301` and any other build `0x5350_4300`. To recognise this gateware, compare bits 31:4 only. In the stock bitstream, they are 0.
 
-### DNA_LO and DNA_HI
+### `DNA_LO` and `DNA_HI`
 
 A 57-bit number that was programmed into the FPGA in the factory ("device DNA"). It tells boards apart, but it is not guaranteed to be unique: up to 32 chips can share a number. The stock bitstream shows the same number. Both registers read 0 during the first 7.3 µs after reset.
 
-### LED
+### `LED`
 
 A 1 means that the LED is on. All bits can be read, but only bits 3:0 can be written.
 
@@ -54,7 +54,7 @@ A 1 means that the LED is on. All bits can be read, but only bits 3:0 can be wri
 | 6:4 | R | 0, reserved for status |
 | 3:0 | R/W | LEDs 3 to 0, free for software |
 
-### VERSION
+### `VERSION`
 
 | Bits | Contents |
 | --- | --- |
@@ -78,15 +78,15 @@ v0.94 has more registers than this gateware. To avoid confusion, their offsets s
 | `0x4001_0048` | [IDLE_DIG](#idle_dig-and-out_state) | R/W | 0 | state of the digital outputs while no sequence runs |
 | `0x4001_0054` | [OUT_STATE](#idle_dig-and-out_state) | R | 0 | current state of the digital outputs |
 
-### T_NOW_LO and T_NOW_HI
+### `T_NOW_LO` and `T_NOW_HI`
 
 The time since reset in clock cycles of 8 ns. It has 48 bits and starts again from 0 after 26 days.
 
 **Read `T_NOW_LO` first, then `T_NOW_HI`.** The clock runs on between the two reads, so reading `T_NOW_LO` also stores the upper bits of the same moment, and `T_NOW_HI` returns this stored value. If two programs read the time at once, they can get each other's upper bits.
 
-### IDLE_DIG and OUT_STATE
+### `IDLE_DIG` and `OUT_STATE`
 
-One bit per digital channel, in bits 15:0. There is no sequencer yet, so `OUT_STATE` always equals `IDLE_DIG`, and neither of them reaches a pin.
+One bit per digital channel, in bits 15:0. The sequencer is still a work in progress, so the output will always be the idle state. Bits 7:0 are connected to output pins `DIO0_N` to `DIO7_N`, while bits 15:8 are internal only.
 
 ## Example
 
