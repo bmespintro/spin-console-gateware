@@ -81,7 +81,7 @@ module spin_console #(
   // digital outputs
   wire [15:0] digital_idle;
   wire [15:0] digital_out;
-  reg [7:0]  digital_phys = 8'h0;
+  reg [7:0]  digital_phys;
   //reg [7:0]  digital_virt = 8'h0;
   
   digitalio digitalio (
@@ -93,6 +93,7 @@ module spin_console #(
   );
   
   // Store the DIO state on clock edges
+  initial digital_phys = 8'h0;
   always @(posedge aclk) begin
     digital_phys <= digital_out[7:0];
     //digital_virt <= digital_out[15:8];

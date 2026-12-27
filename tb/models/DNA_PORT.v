@@ -10,7 +10,8 @@ module DNA_PORT #(
   input  wire READ,
   input  wire SHIFT
 );
-  reg [56:0] value = 57'd0;
+  reg [56:0] value;
+  initial value = 57'd0;
 
   always @(posedge CLK) begin
     if (READ)       value <= SIM_DNA_VALUE;
