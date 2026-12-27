@@ -4,10 +4,16 @@
 #   make z7010              build only one of them (z7010 or z7020)
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
 #   make load HOST=...      build if needed, then load it onto a board over SSH
+#   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                run the testbenches (needs Icarus Verilog)
 #   make lint               check the Verilog (needs Verilator) and docs/registers.md
 #   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
+
+# Settings for this computer go into local.mk, which git ignores, for example:
+#   BUILD_HOST = user@build-machine
+#   VIVADO     = ~/Xilinx/2025.1/Vivado/bin/vivado
+-include local.mk
 
 VIVADO ?= vivado
 CHIP   ?= z7010
@@ -27,7 +33,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) project load sim $(TESTS) lint docs clean FORCE
+.PHONY: all $(CHIPS) sync project load sim $(TESTS) lint docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -36,15 +42,39 @@ $(CHIPS): %: build/spin-console-%.bin
 # build/z7010/ gets the Vivado project, the log and the timing and utilization reports
 build/spin-console-%.bin: $(SOURCES) build/version
 	@mkdir -p build/$*
+ifeq ($(BUILD_HOST),)
 	$(VIVADO) -mode batch -notrace -log build/$*/vivado.log -journal build/$*/vivado.jou \
 	  -source tcl/build.tcl \
 	  -tclargs $(PART_$*) $(abspath build/$*/project) $(wordlist 2,3,$(VERSION)) $(abspath $@)
+else
+	$(SYNC)
+	ssh -t $(BUILD_HOST) 'make -C $(BUILD_DIR) $@ VIVADO="$(VIVADO)" VERSION="$(VERSION)"'; \
+	  result=$$?; \
+	  rsync -a --include='*.rpt' --include='vivado.*' --exclude='*' \
+	    $(BUILD_HOST):$(BUILD_DIR)/build/$*/ build/$*/; \
+	  exit $$result
+	rsync $(BUILD_HOST):$(BUILD_DIR)/$@ $@
+endif
 
 # Only changes when the version does. Without this, tagging a commit after building it would
 # leave the old version in the bitstream, because no source file has changed.
 build/version: FORCE
 	@mkdir -p build
 	@echo "$(VERSION)" | cmp -s - $@ || echo "$(VERSION)" > $@
+
+# ---------------- building on another machine ----------------
+# If BUILD_HOST is set, the bitstreams are built there over SSH, for example in a VM. The
+# rule above copies the sources to BUILD_DIR, runs the same make command there, and gets the
+# reports and the bitstream back. That machine needs Vivado, make, Python 3 and rsync.
+#
+# The version is passed along, so the copy does not need the git history. The sources only go
+# in one direction: changes to them in BUILD_DIR are overwritten.
+BUILD_DIR ?= spin-console-gateware-build
+SYNC = rsync -a --delete Makefile board rtl scripts tb tcl xdc $(BUILD_HOST):$(BUILD_DIR)/
+
+sync:
+	@test -n "$(BUILD_HOST)" || { echo "sync: BUILD_HOST is not set, see the Makefile"; exit 1; }
+	$(SYNC)
 
 # ---------------- GUI ----------------
 # Opens the project if it is complete, otherwise generates it. After changes in tcl/, or to add
@@ -53,6 +83,8 @@ build/version: FORCE
 # WAYLAND_DISPLAY it draws its menus through X11 instead.
 GUI := build/gui-$(CHIP)
 project:
+	@test -z "$(BUILD_HOST)" || { echo "project: run \"make sync\" here, and then" \
+	  "\"make project\" in $(BUILD_DIR) on $(BUILD_HOST)"; exit 1; }
 	@mkdir -p $(GUI)
 	cd $(GUI) && env -u WAYLAND_DISPLAY $(VIVADO) $(if $(wildcard $(GUI)/project/complete),\
 	  project/spin_console.xpr,\

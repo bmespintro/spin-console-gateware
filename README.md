@@ -20,6 +20,18 @@ make sim lint                           # checks without Vivado (Icarus Verilog,
 
 The build stops with an error if the timing is not met. The reports are in `build/z7010/` and `build/z7020/`. Read the list of critical warnings that it prints near the end, there should be none.
 
+### Building on another machine
+Vivado can run on a different machine than the one you edit on, such as a VM or a lab PC. That machine needs an SSH server, Vivado, GNU make, Python 3 and rsync, but not this repository. Create a file called `local.mk` here, which git ignores:
+
+```make
+BUILD_HOST = user@build-machine
+VIVADO     = ~/Xilinx/2025.1/Vivado/bin/vivado   # where it is on that machine
+```
+
+All commands stay the same. `make` then copies the sources to `~/spin-console-gateware-build` on that machine, builds there, and copies the bitstream and the reports back into `build/`. Use `make BUILD_HOST=` to build locally anyway.
+
+For the GUI, run `make sync` here and `make project` in that folder on the other machine. Edit the sources only here, because the next build overwrites them there.
+
 ## Working in the Vivado GUI
 `make project` generates a normal Vivado project and opens it. It uses the source files of this repository directly, so your changes to them are changes in git. The project itself is not in git and can be deleted at any time:
 

@@ -1,6 +1,9 @@
 # Everything that is generated goes into build/
 build/
 
+# Settings for one computer, see the Makefile
+local.mk
+
 # Vivado leaves these in the folder it was started from
 .Xil/
 *.jou
