@@ -7,8 +7,8 @@
 //        so rd_data is valid in the cycle after rd_en. Block RAM outputs fit this.
 // One transaction at a time; responses are always OKAY.
 module axil_bridge #(
-  parameter integer AW = 16                 // byte-address width of the window
-)(
+  parameter integer AW = 16  // byte-address width of the window
+) (
   input  wire          aclk,
   input  wire          aresetn,
   // AXI4-Lite slave
@@ -62,7 +62,7 @@ module axil_bridge #(
       end
 
       if (s_axi_awready && s_axi_awvalid && s_axi_wready && s_axi_wvalid) begin
-        wr_en        <= 1'b1;               // handshake done: pass the write on
+        wr_en        <= 1'b1;  // handshake done: pass the write on
         wr_addr      <= s_axi_awaddr;
         wr_data      <= s_axi_wdata;
         wr_strb      <= s_axi_wstrb;
@@ -74,8 +74,8 @@ module axil_bridge #(
   end
 
   // ---------------- read channel ----------------
-  reg rd_busy;   // between address handshake and RVALID
-  reg rd_en_d;   // rd_en delayed: rd_data is valid now
+  reg rd_busy;  // between address handshake and RVALID
+  reg rd_en_d;  // rd_en delayed: rd_data is valid now
 
   always @(posedge aclk) begin
     if (!aresetn) begin
@@ -88,10 +88,8 @@ module axil_bridge #(
       rd_en   <= 1'b0;
       rd_en_d <= rd_en;
 
-      if (!s_axi_arready && s_axi_arvalid && !rd_busy && !s_axi_rvalid)
-        s_axi_arready <= 1'b1;
-      else
-        s_axi_arready <= 1'b0;
+      if (!s_axi_arready && s_axi_arvalid && !rd_busy && !s_axi_rvalid) s_axi_arready <= 1'b1;
+      else s_axi_arready <= 1'b0;
 
       if (s_axi_arready && s_axi_arvalid) begin
         rd_en   <= 1'b1;

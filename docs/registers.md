@@ -15,6 +15,7 @@ Software controls the gateware through 32-bit registers, which the board's CPU s
 | --- | --- | --- |
 | `0x4000_0000` | 64 KB | [housekeeping](#housekeeping): identification and LEDs |
 | `0x4001_0000` | 4 KB | [sequencer](#sequencer): time and digital outputs |
+| `0x4001_1000` | 4 KB | [digital output](#digital-output): timed changes |
 
 ## Housekeeping
 
@@ -88,6 +89,21 @@ The time since reset in clock cycles of 8 ns. It has 48 bits and starts again fr
 
 One bit per digital channel, in bits 15:0. The sequencer is still a work in progress, so the output will always be the idle state. Bits 7:0 are connected to output pins `DIO0_N` to `DIO7_N`, while bits 15:8 are internal only.
 
+## Digital output
+
+One change of the digital outputs at a set time. Preliminary, these registers will change.
+
+| Address | Name | Access | Reset | Contents |
+| --- | --- | --- | --- | --- |
+| `0x4001_1000` | [CTRL](#digital-output) | W | – | bit 0: 1 stops, and the outputs return to `IDLE_DIG` |
+| `0x4001_1004` | [FIFO_LEVEL](#digital-output) | R | 0 | number of waiting changes, 0 or 1 |
+| `0x4001_1008` | [DIG_T_LO](#digital-output) | R/W | 0 | deadline in clock cycles, bits 31:0 |
+| `0x4001_100C` | [DIG_T_HI](#digital-output) | R/W | 0 | deadline in clock cycles, bits 47:32 |
+| `0x4001_1010` | [DIG_STATE](#digital-output) | R/W | 0 | new state of the digital outputs, bits 15:0 |
+| `0x4001_1014` | [DIG_COMMIT](#digital-output) | W | – | bit 0: 1 queues the change |
+
+To queue a change, wait until `FIFO_LEVEL` is 0, write the deadline and the state, then write 1 to `DIG_COMMIT`. The pins change 2 cycles after `T_NOW` reaches the deadline, or right away if it has already passed. They keep the new state until the next change or a stop. A commit is ignored while another change is waiting.
+
 ## Example
 
 This Python script shows the version, the device DNA and the time, and switches on LEDs 0 and 2. Run it as root on the board, after loading the gateware:
@@ -121,6 +137,7 @@ print(f"time    {time * 8e-9:.6f} s since reset")
 regs[0x030 // 4] = 0b0101  # LEDs 0 and 2 on
 print(f"LEDs    {regs[0x030 // 4]:08b}")
 ```
+
 
 ## Changing registers
 

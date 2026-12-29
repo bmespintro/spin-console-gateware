@@ -8,9 +8,9 @@
 // exist yet, so the digital state is always the idle state.
 module spin_console #(
   // Set by the build from the git tags, see scripts/version.py
-  parameter integer GATEWARE_VERSION = 0,    // value of the VERSION register
-  parameter integer RELEASE          = 0     // lowest bit of the ID register
-)(
+  parameter integer GATEWARE_VERSION = 0,  // value of the VERSION register
+  parameter integer RELEASE          = 0   // lowest bit of the ID register
+) (
   input  wire        aclk,
   input  wire        aresetn,        // synchronous, active low
 
@@ -38,20 +38,40 @@ module spin_console #(
   output wire [7:0]  dio_o
 );
   // ---------------- AXI4-Lite to a simple register bus ----------------
-  wire        wr_en, rd_en;
+  wire wr_en, rd_en;
   wire [18:0] wr_addr, rd_addr;
   wire [31:0] wr_data, rd_data;
-  wire [3:0]  wr_strb;
+  wire [3:0] wr_strb;
 
-  axil_bridge #(.AW(19)) bridge (
-    .aclk(aclk), .aresetn(aresetn),
-    .s_axi_awaddr(s_axi_awaddr), .s_axi_awvalid(s_axi_awvalid), .s_axi_awready(s_axi_awready),
-    .s_axi_wdata(s_axi_wdata), .s_axi_wstrb(s_axi_wstrb), .s_axi_wvalid(s_axi_wvalid), .s_axi_wready(s_axi_wready),
-    .s_axi_bresp(s_axi_bresp), .s_axi_bvalid(s_axi_bvalid), .s_axi_bready(s_axi_bready),
-    .s_axi_araddr(s_axi_araddr), .s_axi_arvalid(s_axi_arvalid), .s_axi_arready(s_axi_arready),
-    .s_axi_rdata(s_axi_rdata), .s_axi_rresp(s_axi_rresp), .s_axi_rvalid(s_axi_rvalid), .s_axi_rready(s_axi_rready),
-    .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_strb(wr_strb),
-    .rd_en(rd_en), .rd_addr(rd_addr), .rd_data(rd_data)
+  axil_bridge #(
+    .AW(19)
+  ) bridge (
+    .aclk(aclk),
+    .aresetn(aresetn),
+    .s_axi_awaddr(s_axi_awaddr),
+    .s_axi_awvalid(s_axi_awvalid),
+    .s_axi_awready(s_axi_awready),
+    .s_axi_wdata(s_axi_wdata),
+    .s_axi_wstrb(s_axi_wstrb),
+    .s_axi_wvalid(s_axi_wvalid),
+    .s_axi_wready(s_axi_wready),
+    .s_axi_bresp(s_axi_bresp),
+    .s_axi_bvalid(s_axi_bvalid),
+    .s_axi_bready(s_axi_bready),
+    .s_axi_araddr(s_axi_araddr),
+    .s_axi_arvalid(s_axi_arvalid),
+    .s_axi_arready(s_axi_arready),
+    .s_axi_rdata(s_axi_rdata),
+    .s_axi_rresp(s_axi_rresp),
+    .s_axi_rvalid(s_axi_rvalid),
+    .s_axi_rready(s_axi_rready),
+    .wr_en(wr_en),
+    .wr_addr(wr_addr),
+    .wr_data(wr_data),
+    .wr_strb(wr_strb),
+    .rd_en(rd_en),
+    .rd_addr(rd_addr),
+    .rd_data(rd_data)
   );
 
   // ---------------- time base ----------------
@@ -59,8 +79,8 @@ module spin_console #(
   reg [47:0] t_now;
 
   always @(posedge aclk) begin
-    if (!aresetn) t_now <= 48'd0;           // reset clock on reset signal
-    else          t_now <= t_now + 1'b1;    // increment otherwise
+    if (!aresetn) t_now <= 48'd0;  // reset clock on reset signal
+    else t_now <= t_now + 1'b1;  // increment otherwise
   end
 
   // ---------------- LEDs ----------------
@@ -69,44 +89,76 @@ module spin_console #(
   // LED 6 will show a running sequence, LED 5 an error, and LED 4 is still free.
   wire [3:0] led_status = {t_now[26], 3'b000};
   wire [3:0] led_user;
-  
+
   // concatenate the user and system LED wires for the output
-  assign led_o = {led_status, led_user}; 
+  assign led_o = {led_status, led_user};
 
   // ---------------- registers ----------------
   // Connect the device DNA to the dna wire
   wire [56:0] dna;
-  device_dna dna_reader (.clk(aclk), .rst(!aresetn), .dna(dna));
+  device_dna dna_reader (
+    .clk(aclk),
+    .rst(!aresetn),
+    .dna(dna)
+  );
 
   // digital outputs
   wire [15:0] digital_idle;
   wire [15:0] digital_out;
-  reg [7:0]  digital_phys;
+  reg [7:0] digital_phys;
   //reg [7:0]  digital_virt = 8'h0;
-  
+  wire dig_ready;
+  wire [47:0] dig_deadline;
+  wire [15:0] dig_set;
+  wire dig_stop;
+  wire dig_commit;
+
   digitalio digitalio (
     .clk(aclk),
     .rst(!aresetn),
-    .idle(digital_idle),
+    .stop(dig_stop),
     .t_now(t_now),
+    .state_idle(digital_idle),
+    .state_in(dig_set),
+    .deadline_in(dig_deadline),
+    .tx_valid(dig_commit),
+    .rx_ready(dig_ready),
     .out(digital_out)
   );
-  
+
   // Store the DIO state on clock edges
   initial digital_phys = 8'h0;
   always @(posedge aclk) begin
     digital_phys <= digital_out[7:0];
     //digital_virt <= digital_out[15:8];
   end
-  
+
   assign dio_o = digital_phys;
 
   // tie the config wires into the register handler
-  registers #(.GATEWARE_VERSION(GATEWARE_VERSION), .RELEASE(RELEASE)) regs (
-    .clk(aclk), .rst(!aresetn),
-    .wr_en(wr_en), .wr_addr(wr_addr), .wr_data(wr_data), .wr_strb(wr_strb),
-    .rd_en(rd_en), .rd_addr(rd_addr), .rd_data(rd_data),
-    .dna(dna), .led_status(led_status), .led_user(led_user),
-    .t_now(t_now), .out_state(digital_out), .idle_dig(digital_idle)
+  registers #(
+    .GATEWARE_VERSION(GATEWARE_VERSION),
+    .RELEASE(RELEASE)
+  ) regs (
+    .clk(aclk),
+    .rst(!aresetn),
+    .wr_en(wr_en),
+    .wr_addr(wr_addr),
+    .wr_data(wr_data),
+    .wr_strb(wr_strb),
+    .rd_en(rd_en),
+    .rd_addr(rd_addr),
+    .rd_data(rd_data),
+    .dna(dna),
+    .led_status(led_status),
+    .led_user(led_user),
+    .t_now(t_now),
+    .dig_state(digital_out),
+    .dig_idle(digital_idle),
+    .dig_ready(dig_ready),
+    .dig_deadline(dig_deadline),
+    .dig_set(dig_set),
+    .dig_stop(dig_stop),
+    .dig_commit(dig_commit)
   );
 endmodule
