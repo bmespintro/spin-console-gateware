@@ -35,7 +35,7 @@ if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} {
 # seem to work and then fail now and then, so do not let it out.
 open_run impl_1
 report_utilization -file $sc_reports/utilization.rpt
-report_timing_summary -file $sc_reports/timing.rpt
+report_timing_summary -max_paths 10 -file $sc_reports/timing.rpt
 set file [open $sc_reports/timing.rpt]
 set timing [read $file]
 close $file
