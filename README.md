@@ -15,7 +15,7 @@ You need Vivado 2025.1 (the free edition is enough), GNU make, git and Python 3.
 make                                    # both bitstreams, into build/
 make z7010                              # only one of them
 make load HOST=rp-xxxxxx.local          # load it onto a board (CHIP=z7020 for the Gen 2)
-make sim test lint                      # checks without Vivado (Icarus Verilog, cocotb, Verilator)
+make sim lint                           # checks without Vivado (Icarus Verilog, cocotb, Verilator)
 ```
 
 The build stops with an error if the timing is not met. The reports are in `build/z7010/` and `build/z7020/`. Read the list of critical warnings that it prints near the end, there should be none.
@@ -35,7 +35,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 ## Working in the Vivado GUI
 `make project` generates a normal Vivado project and opens it. It uses the source files of this repository directly, so your changes to them are changes in git. The project itself is not in git and can be deleted at any time:
 
-- **New source files** belong in `rtl/`, `tb/` or `xdc/`. Then run `rm -r build/gui-*` and `make project` again.
+- **New source files** belong in `rtl/` or `xdc/`. Then run `rm -r build/gui-*` and `make project` again.
 - **Changes to the block design** in the GUI are lost with the project. Copy the commands from the Tcl Console into `tcl/block_design.tcl`.
 
 ## Layout
@@ -45,8 +45,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 | `rtl/registers.v` | registers that the CPU can access |
 | `rtl/device_dna.v` | reads the device DNA, a number that identifies the FPGA |
 | `rtl/axil_bridge.v` | turns the AXI4-Lite protocol into simple read and write pulses |
-| `tb/` | testbenches, one `tb_*.v` file each, and models of Xilinx primitives in `tb/models/` |
-| `tests/` | tests in Python with [cocotb](https://www.cocotb.org/), one `<module>_tests.py` file for each module |
+| `sim/` | simulated tests in Python with [cocotb](https://www.cocotb.org/), one `<module>_tests.py` file for each module, and models of Xilinx primitives in `sim/models/` |
 | `xdc/` | pins and timing constraints |
 | `tcl/block_design.tcl` | processor, clock, reset and AXI around our logic |
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |

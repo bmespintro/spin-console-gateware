@@ -5,8 +5,7 @@
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
 #   make load HOST=...      build if needed, then load it onto a board over SSH
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
-#   make sim                run the testbenches (needs Icarus Verilog)
-#   make test               run the tests in tests/ (needs Icarus Verilog, cocotb and pytest)
+#   make sim                test the Verilog in a simulation (needs Icarus Verilog, cocotb, pytest)
 #   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
 #   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
@@ -25,8 +24,7 @@ PART_z7020 := xc7z020clg400-1
 
 RTL     := $(wildcard rtl/*.v)
 SOURCES := $(RTL) $(wildcard xdc/*.xdc tcl/*.tcl board/*.xml)
-TESTS   := $(patsubst tb/%.v,%,$(wildcard tb/tb_*.v))
-MODELS  := $(wildcard tb/models/*.v)
+MODELS  := $(wildcard sim/models/*.v)
 
 # "1.2.3 66051 1": the version as text, the VERSION register and the release bit in ID
 VERSION := $(shell python3 scripts/version.py)
@@ -34,7 +32,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) sync project load sim $(TESTS) test lint docs clean FORCE
+.PHONY: all $(CHIPS) sync project load sim lint docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -71,7 +69,7 @@ build/version: FORCE
 # The version is passed along, so the copy does not need the git history. The sources only go
 # in one direction: changes to them in BUILD_DIR are overwritten.
 BUILD_DIR ?= spin-console-gateware-build
-SYNC = rsync -a --delete Makefile board rtl scripts tb tcl xdc $(BUILD_HOST):$(BUILD_DIR)/
+SYNC = rsync -a --delete Makefile board rtl scripts tcl xdc $(BUILD_HOST):$(BUILD_DIR)/
 
 sync:
 	@test -n "$(BUILD_HOST)" || { echo "sync: BUILD_HOST is not set, see the Makefile"; exit 1; }
@@ -104,17 +102,10 @@ load: build/spin-console-$(CHIP).bin
 	    [ "$$state" = operating ]; }' < $<
 
 # ---------------- checks without Vivado ----------------
-sim: $(TESTS)
-$(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
-	@mkdir -p build/sim
-	iverilog -g2005 -Wall -I tb -o build/sim/$@.vvp $< $(RTL) $(MODELS)
-	cd build/sim && vvp -n $@.vvp | tee $@.log
-	@grep -q '^PASS' build/sim/$@.log
-
 # Add ARGS=-s for the full simulator output. COCOTB_TEST_FILTER=stop runs only those with "stop"
 # in their name.
-test:
-	python3 -m pytest -p no:cacheprovider tests $(ARGS)
+sim:
+	python3 -m pytest -p no:cacheprovider sim $(ARGS)
 
 # Icarus makes sure that the sources are plain Verilog, because Verilator and cocotb also
 # accept SystemVerilog.

@@ -1,4 +1,4 @@
-"""Tests of device_dna, together with the model of the DNA_PORT primitive in tb/models/."""
+"""Tests of device_dna, together with the model of the DNA_PORT primitive in sim/models/."""
 
 import cocotb
 from cocotb.clock import Clock

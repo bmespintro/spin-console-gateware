@@ -1,4 +1,4 @@
-"""Builds each module with Icarus and runs its cocotb tests. "make test" starts it."""
+"""Builds each module with Icarus and runs its cocotb tests. "make sim" starts it."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 from cocotb_tools.runner import get_runner
 
 ROOT = Path(__file__).parent.parent
-SOURCES = sorted(ROOT.glob("rtl/*.v")) + sorted(ROOT.glob("tb/models/*.v"))
+SOURCES = sorted(ROOT.glob("rtl/*.v")) + sorted(ROOT.glob("sim/models/*.v"))
 
 # The small modules come before those that contain them. So if several fail, look at the first.
 # For a new module, add its name here and write its tests in <module>_tests.py.
@@ -21,7 +21,7 @@ PARAMETERS = {
 
 @pytest.mark.parametrize("module", MODULES)
 def test_module(module, record_property):
-    build_dir = ROOT / "build" / "tests" / module
+    build_dir = ROOT / "build" / "sim" / module
     results = build_dir / "results.xml"
     results.unlink(missing_ok=True)
     # conftest.py uses these for the list of tests
