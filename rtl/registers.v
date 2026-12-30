@@ -69,6 +69,11 @@ module registers #(
 
   localparam [31:0] ID_VALUE = {24'h53_5043, 7'd0, RELEASE != 0};
 
+  // The FIFO level comes out of a long calculation, so it gets a register of its own.
+  // The CPU is far too slow to notice that the value is one cycle old.
+  reg [9:0] dig_level_q;
+  always @(posedge clk) dig_level_q <= dig_level;
+
   // ---------------- writes ----------------
   always @(posedge clk) begin
     dig_commit <= 1'b0;  // unless the case below says otherwise
@@ -118,7 +123,7 @@ module registers #(
         DIG_T_LO:   rd_data <= dig_deadline[31:0];
         DIG_T_HI:   rd_data <= {16'd0, dig_deadline[47:32]};
         DIG_STATE:  rd_data <= {16'd0, dig_set};
-        DIG_FIFO:   rd_data <= {22'd0, dig_level};
+        DIG_FIFO:   rd_data <= {22'd0, dig_level_q};
         DIG_READY:  rd_data <= {31'd0, dig_ready};
         default:    rd_data <= 32'd0;                          // return zero for invalid reads
       endcase
