@@ -16,7 +16,8 @@ module digitalio (
   input  wire        rx_valid,     // FIFO is ready to pull
   output wire        rx_ready,     // ready to receive
 
-  output wire [15:0] out
+  output wire [15:0] out,
+  output wire        late
 );
 
   // decoder state
@@ -42,6 +43,9 @@ module digitalio (
 
   // If everyone is ready, indicate that we want to accept a new value
   wire accept = rx_valid && rx_ready;
+
+  // If we're due but the time is not exact, raise the late flag
+  assign late = due && (t_now != deadline);
 
   // Allows a new change to come in right as one is played,
   // in which case we stay busy. If we are due without a new deadline,

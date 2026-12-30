@@ -39,6 +39,7 @@ module registers #(
 
   // digital
   input  wire        dig_ready,
+  input  wire        dig_late,
   input  wire [9:0]  dig_level,
   output reg  [47:0] dig_deadline,
   output reg  [15:0] dig_set,
@@ -54,6 +55,8 @@ module registers #(
                     DNA_HI     = HOUSEKEEPING + 19'h008,
                     LED        = HOUSEKEEPING + 19'h030,
                     VERSION    = HOUSEKEEPING + 19'h06C,
+					ERRORS     = SEQUENCER    + 19'h010,
+					CLR_ERR    = SEQUENCER    + 19'h014,
                     T_NOW_LO   = SEQUENCER    + 19'h020,
                     T_NOW_HI   = SEQUENCER    + 19'h024,
                     IDLE_DIG   = SEQUENCER    + 19'h048,
@@ -74,10 +77,22 @@ module registers #(
   reg [9:0] dig_level_q;
   always @(posedge clk) dig_level_q <= dig_level;
 
+  // A write is refused if we commit but the FIFO can't take it
+  wire refused = dig_commit && (!dig_ready);
+
+  // Keep track of error with a sticky register
+  // If a reset comes in while an error is still active, it's not cleared
+  reg [7:0] errors;
+  reg clear_errors;
+  always @(posedge clk) begin
+    errors <= (clear_errors ? 8'd0 : errors) | {refused, 6'd0, dig_late};
+  end
+
   // ---------------- writes ----------------
   always @(posedge clk) begin
-    dig_commit <= 1'b0;  // unless the case below says otherwise
-    dig_stop   <= 1'b0;
+    dig_commit   <= 1'b0;  // unless the case below says otherwise
+    dig_stop     <= 1'b0;
+    clear_errors <= 1'b0;
     if (rst) begin  // reset output wires
       led_user <= 4'd0;
       dig_idle <= 16'd0;
@@ -86,6 +101,7 @@ module registers #(
     end else if (wr_en && wr_strb == 4'hF) begin  // process incoming write operations
       case (wr_addr)
         LED:        led_user            <= wr_data[3:0];  // put the 4 low bits of the input data into led_user
+        CLR_ERR:    clear_errors        <= wr_data[0];
         IDLE_DIG:   dig_idle            <= wr_data[15:0]; // put the lower 16 bits of the input into idle_dig
         CTRL:       dig_stop            <= wr_data[0];
         DIG_T_LO:   dig_deadline[31:0]  <= wr_data;
@@ -113,6 +129,7 @@ module registers #(
         DNA_HI:     rd_data <= {7'd0, dna[56:32]};             // output the high bits of the DNA, pad with 0
         LED:        rd_data <= {24'd0, led_status, led_user};  // output the concatenated LED states, pad with 0
         VERSION:    rd_data <= GATEWARE_VERSION;               // output version
+        ERRORS:     rd_data <= {24'd0, errors};
         T_NOW_LO: begin
           rd_data  <= t_now[31:0];                             // output the low bits of the timer
           t_now_hi <= t_now[47:32];                            // store the high bits for subsequent readout

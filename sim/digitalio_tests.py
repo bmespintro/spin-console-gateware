@@ -119,6 +119,15 @@ async def plays_late_changes_at_once(dut):
 
 
 @cocotb.test
+async def late_changes_raise_late(dut):
+    """If the deadline has already passed, raise the late flag only when due"""
+    await start(dut, t_now=1000)
+    assert int(dut.late.value) == 0
+    await offer(dut, 100, 0x3C)
+    assert int(dut.late.value) == 1
+
+
+@cocotb.test
 async def stop_drops_the_waiting_change(dut):
     """STOP brings back the idle state, and the waiting change never plays."""
     await start(dut)

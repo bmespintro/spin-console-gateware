@@ -74,6 +74,8 @@ v0.94 has more registers than this gateware. To avoid confusion, their offsets s
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
+| `0x4001_0010` | [ERRORS](#sequencer) | R | 0 | error flags, bits 7 (FIFO refused) and 0 (late). |
+| `0x4001_0014` | [CLR_ERR](#sequencer) | W | 0 | bit 0, write 1 to reset error register. |
 | `0x4001_0020` | [T_NOW_LO](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 31:0 |
 | `0x4001_0024` | [T_NOW_HI](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 47:32 |
 | `0x4001_0048` | [IDLE_DIG](#idle_dig-and-out_state) | R/W | 0 | state of the digital outputs while no sequence runs |

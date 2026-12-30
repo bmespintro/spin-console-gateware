@@ -105,14 +105,13 @@ module spin_console #(
   // digital outputs
   wire [15:0] dig_idle;
   wire [15:0] dig_out;
-  reg [7:0] dig_phys;
-  //reg [7:0]  digital_virt = 8'h0;
-  wire dig_ready;
+  reg  [ 7:0] dig_phys;
+
+  wire dig_ready, dig_stop, dig_commit, dig_late;
   wire [47:0] dig_deadline;
   wire [15:0] dig_set;
-  wire [9:0] dig_level;
-  wire dig_stop;
-  wire dig_commit;
+  wire [ 9:0] dig_level;
+
 
   digital_channel #(
     .ADDR_BITS(4)
@@ -126,7 +125,8 @@ module spin_console #(
     .rx_valid(dig_commit),
     .rx_ready(dig_ready),
     .level(dig_level),
-    .out(dig_out)
+    .out(dig_out),
+    .late(dig_late)
   );
 
   // Store the DIO state on clock edges
@@ -163,6 +163,7 @@ module spin_console #(
     .dig_deadline(dig_deadline),
     .dig_set(dig_set),
     .dig_stop(dig_stop),
-    .dig_commit(dig_commit)
+    .dig_commit(dig_commit),
+    .dig_late(dig_late)
   );
 endmodule

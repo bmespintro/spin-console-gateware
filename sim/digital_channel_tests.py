@@ -100,6 +100,18 @@ async def deadline_in_past_plays_now(dut):
 
 
 @cocotb.test
+async def deadline_in_past_flags_late(dut):
+    """A deadline that has already passed will raise the late flag"""
+    await start(dut, 1000)
+    assert int(dut.late.value) == 0  # Nothing late yet
+    await queue(dut, 10, 0xAA)
+    assert int(dut.late.value) == 0  # The new deadline didn't propagate yet
+    assert await out_at(dut, 1002) == IDLE  # Wait until 1002
+    # At 1003, the new deadline has propagated and is due
+    assert int(dut.late.value) == 1
+
+
+@cocotb.test
 @cocotb.parametrize(boundary=[2**32, 2**40])
 async def waits_across_a_boundary(dut, boundary):
     """A change waits while the time crosses a power of two."""

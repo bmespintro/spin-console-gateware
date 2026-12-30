@@ -16,7 +16,8 @@ module digital_channel #(
   output wire        rx_ready,
   output wire [9:0]  level,              // number of waiting changes
 
-  output wire [15:0] out
+  output wire [15:0] out,
+  output wire        late
 );
   // wires from the FIFO to the synthesiser
   wire [63:0] next;
@@ -50,7 +51,8 @@ module digital_channel #(
     .rx        (next),
     .rx_valid  (next_valid),
     .rx_ready  (next_ready),
-    .out       (out)
+    .out       (out),
+    .late      (late)
   );
 
 
