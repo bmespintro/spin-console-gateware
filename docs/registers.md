@@ -87,7 +87,7 @@ The time since reset in clock cycles of 8 ns. It has 48 bits and starts again fr
 
 ### `IDLE_DIG` and `OUT_STATE`
 
-One bit per digital channel, in bits 15:0. The sequencer is still a work in progress, so the output will always be the idle state. Bits 7:0 are connected to output pins `DIO0_N` to `DIO7_N`, while bits 15:8 are internal only.
+One bit per digital channel, in bits 15:0. `OUT_STATE` shows the idle state until a [change](#digital-output) plays, and again after a stop. Bits 7:0 are connected to output pins `DIO0_N` to `DIO7_N`, while bits 15:8 are internal only.
 
 ## Digital output
 
@@ -96,14 +96,14 @@ Send one state and deadline into the digital synth FIFO. Used for debugging, wil
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
 | `0x4001_1000` | [CTRL](#digital-output) | W | – | bit 0: 1 stops, and the outputs return to `IDLE_DIG` |
-| `0x4001_1004` | [DIG_READY](#digital-output) | R | 0 | bit 0: whether the digital stage is accepting writes |
+| `0x4001_1004` | [DIG_READY](#digital-output) | R | 1 | bit 0: 1 if there is space for another change |
 | `0x4001_1008` | [DIG_FIFO](#digital-output) | R | 0 | number of waiting changes, bits 9:0 |
 | `0x4001_100C` | [DIG_T_LO](#digital-output) | R/W | 0 | deadline in clock cycles, bits 31:0 |
 | `0x4001_1010` | [DIG_T_HI](#digital-output) | R/W | 0 | deadline in clock cycles, bits 47:32 |
 | `0x4001_1014` | [DIG_STATE](#digital-output) | R/W | 0 | new state of the digital outputs, bits 15:0 |
 | `0x4001_1018` | [DIG_COMMIT](#digital-output) | W | – | bit 0: 1 queues the change |
 
-To queue a change, wait until `FIFO_LEVEL` is 0, write the deadline and the state, then write 1 to `DIG_COMMIT`. The pins change 2 cycles after `T_NOW` reaches the deadline, or right away if it has already passed. They keep the new state until the next change or a stop. A commit is ignored while another change is waiting.
+To queue a change, wait until `DIG_READY` is 1, write the deadline and the state, then write 1 to `DIG_COMMIT`. Up to 17 changes can wait, and they play in the order in which they were queued. The pins change 2 cycles after `T_NOW` reaches the deadline, or right away if it has already passed. They keep the new state until the next change or a stop, which also drops all waiting changes. A commit is ignored while `DIG_READY` is 0.
 
 ## Example
 
