@@ -13,6 +13,7 @@
       packages = with pkgs; [
         iverilog
         verilator
+        yosys
         (python3.withPackages (ps: [
           # The nixpkgs package builds cocotb without its version number, and then fails a check.
           # Can go back to ps.cocotb once that is fixed there.

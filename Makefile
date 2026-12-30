@@ -8,6 +8,7 @@
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                test the Verilog in a simulation (needs Icarus Verilog, cocotb, pytest)
 #   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
+#   make diagram            draw the Verilog as an interactive block diagram (needs Yosys)
 #   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
 
@@ -33,7 +34,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) sync project load test sim lint docs clean FORCE
+.PHONY: all $(CHIPS) sync project load test sim lint diagram docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -123,6 +124,11 @@ lint:
 	iverilog -g2005 -Wall -t null -s spin_console $(RTL) $(MODELS)
 	verilator --lint-only -Wall --top-module spin_console $(RTL) $(MODELS)
 	python3 scripts/check_registers.py
+
+# ---------------- block diagram ----------------
+# A web page with the modules, registers and logic, and the source code behind each of them
+diagram:
+	python3 scripts/diagram.py build/diagram.html
 
 # ---------------- documentation ----------------
 # GitHub does the same after every push to main, see .github/workflows/docs.yml

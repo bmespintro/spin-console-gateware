@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<!-- diagram.html - draws the block diagram. scripts/diagram.py writes a copy of this page into
+     build/, with the blocks, the arrows and the source code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>spin-console block diagram</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #141414);  --panel: light-dark(#f4f4f2, #1f1f1e);  --line: light-dark(#d9d9d5, #3a3a38);
+  --ink: light-dark(#191919, #efefef);   --soft: light-dark(#5f5f5c, #a8a8a4);   --pick: light-dark(#d1190f, #ff6a5e);
+  --wire: light-dark(#8a8a85, #7d7d78);  --here: light-dark(#ffeb99, #4d4212);
+  /* our modules in alphabetical order, and everything from AMD, as in layout.html */
+  --c0: light-dark(#257de0, #338ced); --c1: light-dark(#f47230, #e76624); --c2: light-dark(#00b894, #00a888);
+  --c3: light-dark(#f2a600, #d28e05); --c4: light-dark(#ee7fac, #e24d8b); --c5: light-dark(#008a17, #0aac23);
+  --c6: light-dark(#6a4ce2, #9887ef); --c7: light-dark(#ec4647, #eb6263); --amd: light-dark(#8b8b86, #85857f);
+  --code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0 }
+html, body { height: 100% }
+body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 36vw); background: var(--page); color: var(--ink);
+  font: 15px/1.45 system-ui, sans-serif }
+main { position: relative; display: flex; flex-direction: column; overflow: hidden }
+nav { flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line) }
+nav button { flex: none; display: flex; gap: 8px; align-items: center; background: none; border-color: transparent }
+nav button[aria-pressed=true] { border-color: var(--ink) }
+nav i { width: 11px; height: 11px; border-radius: 2px }
+svg { flex: 1; width: 100%; touch-action: none; cursor: grab; user-select: none }
+#wait { position: absolute; left: 24px; top: 70px }
+#zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px }
+button { min-width: 40px; min-height: 40px; padding: 0 10px; font: inherit; color: inherit; background: var(--page);
+  border: 1px solid var(--line); border-radius: 4px }
+aside { display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-left: 1px solid var(--line) }
+aside > * { flex: none; margin: 0 18px }
+h1 { margin-top: 16px; font-size: 21px; line-height: 1.2 }
+h2 { margin-top: 12px; font-size: 17px; overflow-wrap: anywhere }
+p { margin-top: 6px; color: var(--soft) }
+label { display: flex; gap: 8px; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--c0); outline-offset: -2px }
+pre { flex: 1; margin: 12px 0 0; padding: 10px 0; overflow: auto; background: var(--page); border-top: 1px solid var(--line);
+  font: 12.5px/1.5 var(--code); tab-size: 4 }
+pre span { display: block; width: max-content; min-width: 100%; padding-right: 14px }
+pre span::before { content: attr(data-line); display: inline-block; width: 42px; margin-right: 12px; text-align: right; color: var(--soft) }
+pre .here { background: var(--here) }
+pre i { color: var(--soft); font-style: normal }
+
+/* the blocks: outlined, and filled if they keep a value */
+.block { cursor: pointer }
+.block > rect { fill: var(--page); stroke: var(--color) }
+.block.open > rect { fill: color-mix(in srgb, var(--color) 6%, var(--page)) }
+.block.register > rect { fill: color-mix(in srgb, var(--color) 28%, var(--page)) }
+.block.memory > rect { fill: color-mix(in srgb, var(--color) 52%, var(--page)) }
+.block.logic > rect { rx: 15px }
+.block:focus { outline: none }
+.block:focus-visible > rect, .block.picked > rect { stroke: var(--ink); stroke-width: 2.5 }
+text { font-size: 12px; fill: var(--soft) }
+.name { font-size: 13px; font-weight: 600; fill: var(--ink) }
+.memory text { fill: var(--ink) }
+.expression { font: 11px var(--code) }
+.port { paint-order: stroke; stroke: var(--page); stroke-width: 4px; stroke-linejoin: round }
+.switch rect { fill: var(--page); stroke: var(--color) }
+.switch path { fill: none; stroke: var(--ink); stroke-width: 1.5 }
+.switch:focus-visible { outline: 2px solid var(--c0) }
+/* the arrows: thick for more than one bit, and with an invisible line that is easy to hit */
+.line { fill: none; stroke: var(--wire); stroke-width: 1.2 }
+.wide .line { stroke-width: 2.6 }
+.head { fill: var(--wire) }
+.touch { fill: none; stroke: transparent; stroke-width: 12 }
+.arrow.picked .line { stroke: var(--pick) }
+.arrow.picked .head { fill: var(--pick) }
+.picking .arrow:not(.picked) { opacity: .3 }
+@media (max-width: 760px) {
+  html, body { height: auto }
+  body { grid-template-columns: minmax(0, 1fr) }
+  main { height: 62vh }
+  nav { flex-wrap: nowrap; overflow-x: auto }
+  aside { border: 0; border-top: 1px solid var(--line) }
+  pre { max-height: 60vh }
+}
+</style>
+</head>
+<body>
+<main>
+  <nav id="modules" aria-label="Modules"></nav>
+  <svg id="picture" role="group" aria-label="Block diagram"><g id="all"></g></svg>
+  <p id="wait">Arranging the blocks</p>
+  <div id="zoom">
+    <button id="closer" aria-label="Zoom in">+</button>
+    <button id="farther" aria-label="Zoom out">&minus;</button>
+    <button id="fit">Fit</button>
+  </div>
+</main>
+<aside>
+  <h1>spin-console block diagram</h1>
+  <p>Filled blocks are registers and memories, which change only at a clock edge. Rounded ones are logic. Pick a block or an arrow to see its source. A + opens a module in its place.</p>
+  <label><input type="checkbox" id="clock"> Show clock and reset</label>
+  <h2 id="title"></h2>
+  <p id="note"></p>
+  <pre id="code" tabindex="0" aria-label="Source code"></pre>
+</aside>
+<script id="data" type="application/json">@DIAGRAM@</script>
+<!-- elkjs arranges the blocks and routes the arrows, see https://github.com/kieler/elkjs -->
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.12.2/lib/elk.bundled.js"
+  integrity="sha384-G7RH8ez7kpffN3O+tRxwnt/61VCdW5K2Ul6vdYDqeTaTn4qE2hfnIQhqVgjN6eXJ" crossorigin="anonymous"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {modules, sources} = JSON.parse($("data").textContent);
+
+// Every block has a path, such as "spin_console_0/dig_synth/fifo". This finds the block with
+// that path and, if it is one of our modules, what is inside. "" is the whole block design.
+function lookUp(path) {
+  let block = null, inside = modules.system;
+  for (const name of path ? path.split("/") : []) {
+    block = inside.blocks[name];
+    inside = modules[block.module];
+  }
+  return {block, inside};
+}
+const TOP = "spin_console_0";
+const join = (path, name) => path ? `${path}/${name}` : name;
+const lastName = path => path.split("/").at(-1);
+const plural = (n, word) => `${n} ${word}${n == 1 ? "" : "s"}`;
+
+// Almost everything needs the clock and the reset, so these are only drawn on request. This
+// finds the ports that carry nothing else, beginning with the two of our top module. The reset
+// of the FIFO is not one of them, because "stop" resets it too.
+const quiet = new Set([TOP + ":aclk", TOP + ":aresetn"]), allPaths = ["", TOP];
+(function visit(path) {
+  const {blocks, arrows} = lookUp(path).inside;
+  for (const name in blocks) {
+    if (!modules[blocks[name].module]) continue;
+    allPaths.push(join(path, name));
+    for (const port of blocks[name].ports) {
+      const starts = arrows.filter(a => a.to[0] == name && a.to[1] == port.name).map(a => a.from);
+      if (starts.length && starts.every(([block, port]) => !block && quiet.has(`${path}:${port}`))) quiet.add(`${path}/${name}:${port.name}`);
+    }
+    visit(join(path, name));
+  }
+})(TOP);
+const isHidden = (path, port) => !$("clock").checked && quiet.has(`${path}:${port}`);
+
+// The same colors as in the picture of the chip: one for each instance in our top module
+const instances = Object.keys(modules.spin_console.blocks).filter(name => modules.spin_console.blocks[name].kind == "module");
+const colorOrder = [...instances, "spin_console"].sort((a, b) => a.localeCompare(b));
+function colorOf(path) {
+  const [top, instance] = path.split("/"), number = colorOrder.indexOf(instances.includes(instance) ? instance : "spin_console");
+  return top == TOP && number < 8 ? "--c" + number : "--amd";
+}
+
+// ---------------- what to draw ----------------
+let shown = TOP;            // the module that fills the picture
+const opened = new Set();   // modules in it that are drawn with their contents
+
+const ruler = document.createElement("canvas").getContext("2d");
+const widthOf = (text, font) => { ruler.font = font; return ruler.measureText(text).width; };
+const ROW = 18, HEADER = 44;   // the height of a port, and of the names at the top of a module
+const onRight = port => port.direction == "output" || port.name.startsWith("M_");   // M_AXI leads to a slave
+
+function subtitle(block) {
+  if (block.kind == "module") return modules[block.module]?.name || block.module;
+  if (block.kind == "memory") return `${block.words} \u00d7 ${plural(block.bits, "bit")}`;
+  if (block.kind == "register" || !block.text) return plural(block.bits, "bit");
+  return block.text.length > 42 ? block.text.slice(0, 41) + "\u2026" : block.text;
+}
+
+// The input for elkjs: nodes with ports, and edges between them. An open module contains nodes.
+function graph(path) {
+  const {block, inside} = lookUp(path), node = {id: path || "system", ports: [], children: []};
+  if (path == shown) {
+    // the ports of the module that fills the picture are nodes at its edges
+    node.children = inside.ports.filter(p => !isHidden(path, p.name)).map(p => ({
+      id: ":" + p.name, ports: [], width: Math.ceil(widthOf(p.name, "12px system-ui")) + 10, height: 22,
+      layoutOptions: {"elk.portConstraints": "FIXED_SIDE", "elk.layered.layering.layerConstraint": onRight(p) ? "LAST" : "FIRST"},
+    }));
+  } else {
+    const ports = (block.ports ?? []).filter(p => !path.includes("/") || !isHidden(path, p.name));
+    const [left, right] = [false, true].map(side => ports.filter(p => onRight(p) == side));
+    const [leftWidth, rightWidth] = [left, right].map(some => Math.max(0, ...some.map(p => widthOf(p.name, "12px system-ui"))));
+    node.ports = ports.map(p => ({id: `${path}:${p.name}`, width: 1, height: 1, layoutOptions: {"elk.port.side": onRight(p) ? "EAST" : "WEST"}}));
+    // The ports of a module are in rows below its name. ELK reads the distance between them from
+    // the first entry if the module is open, and from individualSpacings if it is closed.
+    if (block.kind == "module") {
+      node.layoutOptions = {"elk.portConstraints": "FIXED_SIDE", "elk.portAlignment.default": "BEGIN", "elk.spacing.portPort": ROW - 1,
+        "elk.padding": `[top=${HEADER + 10},left=${leftWidth + 32},bottom=20,right=${rightWidth + 32}]`};
+      node.individualSpacings = {"elk.spacing.portPort": ROW - 1, "elk.spacing.portsSurrounding": `[top=${HEADER + 8},left=0,bottom=8,right=0]`};
+    } else {
+      node.layoutOptions = {"elk.portConstraints": "FIXED_SIDE"};
+      node.individualSpacings = {"elk.spacing.portPort": 5};
+    }
+    if (!opened.has(path)) {
+      const names = Math.max(widthOf(lastName(path), "600 13px system-ui"), widthOf(subtitle(block), block.text ? "11px ui-monospace, Menlo, Consolas, monospace" : "12px system-ui"));
+      node.width = Math.ceil(Math.max(names + (inside ? 56 : 24), leftWidth + rightWidth + 40));
+      node.height = block.kind == "module" ? HEADER + Math.max(left.length, right.length) * ROW + 6 : HEADER;
+      return node;
+    }
+  }
+  for (const name in inside.blocks) node.children.push(graph(join(path, name)));
+
+  // Modules have ports for their arrows. Everything else gets one port where all of its arrows
+  // begin, as they carry the same signal, and one for each arrow that ends there.
+  function connect([name, port], side, key) {
+    if (name ? port : path != shown) return `${name ? join(path, name) : path}:${port}`;
+    const child = node.children.find(child => child.id == (name ? join(path, name) : ":" + port)), id = `${child.id}|${side}${key}`;
+    if (!child.ports.some(p => p.id == id)) child.ports.push({id, width: 1, height: 1, layoutOptions: {"elk.port.side": side}});
+    return id;
+  }
+  const isBus = ([name, port]) => !name && inside.ports.some(p => p.name == port && p.direction == "bus");
+  node.edges = [];
+  inside.arrows.forEach((arrow, i) => {
+    if (!arrow.from[0] && isHidden(path, arrow.from[1])) return;
+    // answers on a bus go back to where the requests come from, so their arrows run backwards
+    const back = isBus(arrow.to);
+    const ends = back ? [connect(arrow.to, "EAST", i), connect(arrow.from, "WEST", "")] : [connect(arrow.from, "EAST", ""), connect(arrow.to, "WEST", i)];
+    node.edges.push({id: `${path}#${i}`, sources: [ends[0]], targets: [ends[1]], path, arrow, back});
+  });
+  return node;
+}
+
+// ---------------- drawing ----------------
+function svg(name, attributes, ...children) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const key in attributes) element.setAttribute(key, attributes[key]);
+  element.append(...children);
+  return element;
+}
+
+function drawBlock({id, x, y, width, height}) {
+  const {block, inside} = lookUp(id), open = opened.has(id), named = block.kind != "module";
+  const place = named ? {x: x + width / 2, "text-anchor": "middle"} : {x: x + 12};
+  const group = svg("g", {class: `block ${block.kind}${open ? " open" : ""}`, style: `--color: var(${colorOf(id)})`, "data-id": id,
+      tabindex: 0, role: "button", "aria-label": `${lastName(id)}, ${block.kind}`},
+    svg("rect", {x, y, width, height, rx: 4}),
+    svg("text", {class: "name", y: y + 19, ...place}, lastName(id)),
+    svg("text", {class: block.text ? "expression" : "", y: y + 35, ...place}, subtitle(block)));
+  if (inside) {
+    const left = x + width - 28, top = y + 10;
+    group.append(svg("g", {class: "switch", tabindex: 0, role: "button", "aria-label": `${open ? "Close" : "Open"} ${lastName(id)}`},
+      svg("rect", {x: left, y: top, width: 18, height: 18, rx: 3}),
+      svg("path", {d: `M${left + 5} ${top + 9}h8${open ? "" : "m-4 -4v8"}`})));
+  }
+  return group;
+}
+
+function drawArrow({id, sections, arrow, back}) {
+  const group = svg("g", {class: arrow.wide ? "arrow wide" : "arrow", "data-id": id}, svg("title", {}, arrow.signals.join(", ")));
+  for (const {startPoint, bendPoints = [], endPoint} of sections) {
+    const points = [startPoint, ...bendPoints, endPoint], d = "M" + points.map(p => `${p.x} ${p.y}`).join("L");
+    group.append(svg("path", {class: "touch", d}), svg("path", {class: "line", d}));
+    for (const [tip, before, wanted] of [[points.at(-1), points.at(-2), !back || arrow.both], [points[0], points[1], back || arrow.both]]) {
+      if (!wanted) continue;
+      const dx = 8 * Math.sign(tip.x - before.x), dy = 8 * Math.sign(tip.y - before.y);
+      group.append(svg("path", {class: "head", d: `M${tip.x} ${tip.y}l${-dx - dy / 2} ${-dy - dx / 2}l${dy} ${dx}z`}));
+    }
+  }
+  return group;
+}
+
+const elk = window.ELK && new ELK();
+let picture = null;   // what elkjs returned
+let picked = null;    // the id of a block or an arrow
+async function arrange(focus) {
+  picture = await elk.layout(graph(shown), {layoutOptions: {
+    "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.edgeRouting": "ORTHOGONAL", "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+    "elk.json.shapeCoords": "ROOT", "elk.json.edgeCoords": "ROOT",
+    "elk.spacing.nodeNode": 20, "elk.spacing.edgeNode": 14, "elk.spacing.edgeEdge": 9, "elk.spacing.portPort": 5,
+    "elk.layered.spacing.nodeNodeBetweenLayers": 34, "elk.layered.spacing.edgeNodeBetweenLayers": 14, "elk.layered.spacing.edgeEdgeBetweenLayers": 9,
+  }});
+  const blocks = [], arrows = [], ports = [];
+  let target = picture;
+  (function visit(node) {
+    if (node.id == focus) target = node;
+    if (node.id.startsWith(":")) ports.push(svg("text", {class: "port", x: node.x + node.width / 2, y: node.y + 15, "text-anchor": "middle"}, node.id.slice(1)));
+    else if (node != picture) blocks.push(drawBlock(node));
+    for (const port of (node.ports ?? []).filter(p => p.id.includes(":") && !p.id.includes("|"))) {
+      const right = port.x > node.x + node.width / 2;
+      ports.push(svg("text", {class: "port", x: port.x + (right ? -10 : 11), y: port.y + 4, "text-anchor": right ? "end" : "start"}, port.id.split(":")[1]));
+    }
+    arrows.push(...(node.edges ?? []).map(drawArrow));
+    (node.children ?? []).forEach(visit);
+  })(picture);
+  $("all").replaceChildren(...blocks, ...arrows, ...ports);
+  $("wait").hidden = true;
+  fit(target);
+  pick(picked);
+}
+
+function show(path) {
+  shown = path;
+  opened.clear();
+  picked = null;
+  for (const button of $("modules").children) button.setAttribute("aria-pressed", button.value == path);
+  $("modules").querySelector("[aria-pressed=true]").scrollIntoView({block: "nearest", inline: "nearest"});
+  arrange();
+}
+function toggle(path) {
+  if (opened.delete(path)) return arrange();
+  opened.add(path);
+  arrange(path);
+}
+
+// ---------------- moving around ----------------
+const area = $("picture"), view = {scale: 1, x: 0, y: 0};
+const move = () => $("all").setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
+function zoom(factor, x = area.clientWidth / 2, y = area.clientHeight / 2) {
+  factor = Math.min(4, Math.max(.1, view.scale * factor)) / view.scale;
+  view.x = x - (x - view.x) * factor;
+  view.y = y - (y - view.y) * factor;
+  view.scale *= factor;
+  move();
+}
+function fit({x = 0, y = 0, width, height}) {
+  view.scale = Math.min(1.3, (area.clientWidth - 24) / width, (area.clientHeight - 24) / height);
+  view.x = (area.clientWidth - width * view.scale) / 2 - x * view.scale;
+  view.y = (area.clientHeight - height * view.scale) / 2 - y * view.scale;
+  move();
+}
+
+// ---------------- picking ----------------
+// Marks a block with its arrows, or one arrow, and shows where it is in the source
+function pick(id) {
+  const edges = [];
+  (function visit(node) { edges.push(...node.edges ?? []); (node.children ?? []).forEach(visit); })(picture);
+  const edge = edges.find(e => e.id == id), block = edge || !id ? null : lookUp(id).block;
+  picked = id;
+  const goesTo = ({path, arrow: {to: [name, port]}}) => join(path, name) == id && name;
+  const comesFrom = ({path, arrow: {from: [name]}}) => join(path, name) == id && name;
+  const marked = new Set(edge ? [id] : id ? [id, ...edges.filter(e => goesTo(e) || comesFrom(e)).map(e => e.id)] : []);
+  $("all").classList.toggle("picking", Boolean(id));
+  for (const element of $("all").querySelectorAll("[data-id]")) element.classList.toggle("picked", marked.has(element.dataset.id));
+
+  const endName = ([name, port]) => [name, port].filter(Boolean).join(".");
+  const {inside} = lookUp(id && !edge ? id : shown);
+  if (edge) {
+    const {inside} = lookUp(edge.path), [name, port] = edge.arrow.from;
+    $("title").textContent = edge.arrow.signals.join(", ");
+    $("note").textContent = `From ${endName(edge.arrow.from)} to ${endName(edge.arrow.to)}${edge.arrow.both ? " and back" : ""}.`;
+    showCode(inside.file, (inside.blocks[name] ?? inside.ports.find(p => p.name == port)).lines);
+  } else if (block) {
+    const what = {register: `${block.bits}-bit register.`, memory: `Memory with ${block.words} words of ${plural(block.bits, "bit")}.`,
+      logic: `${block.bits}-bit logic.`, module: inside ? `Instance of ${inside.name}.` : `${block.module} from AMD.`}[block.kind];
+    const list = (start, names) => names.length ? ` ${start} ${[...new Set(names)].join(", ")}.` : "";
+    const uses = list("Uses", edges.filter(goesTo).flatMap(e => e.arrow.signals));
+    const usedBy = list("Used by", block.kind == "module" ? [] : edges.filter(comesFrom).map(e => endName(e.arrow.to)));
+    $("title").textContent = lastName(id);
+    $("note").textContent = what + uses + usedBy;
+    showCode(opened.has(id) ? inside.file : block.file, opened.has(id) ? inside.lines.slice(0, 1) : block.lines);
+  } else {
+    $("title").textContent = inside.name;
+    $("note").textContent = `In ${inside.file}`;
+    showCode(inside.file, []);
+  }
+}
+
+function showCode(file, lines) {
+  const comment = file.endsWith(".tcl") ? "#" : "//";
+  const rows = sources[file].trimEnd().split("\n").map((text, i) => {
+    const row = document.createElement("span"), soft = document.createElement("i"), start = text.indexOf(comment);
+    row.dataset.line = i + 1;
+    if (lines.includes(i + 1)) row.className = "here";
+    if (start >= 0) soft.textContent = text.slice(start);
+    row.append(start < 0 ? text || " " : text.slice(0, start), soft);
+    return row;
+  });
+  $("code").replaceChildren(...rows);
+  $("code").scrollTop = lines.length ? rows[lines[0] - 1].offsetTop - rows[0].offsetTop - $("code").clientHeight / 3 : 0;
+}
+
+// ---------------- mouse, touch and keys ----------------
+const pointers = new Map();
+let moved = 0;
+function positionOf(event) {
+  const {left, top} = area.getBoundingClientRect();
+  return [event.clientX - left, event.clientY - top];
+}
+area.onpointerdown = e => { pointers.set(e.pointerId, positionOf(e)); moved = 0; };
+area.onpointermove = e => {
+  const old = pointers.get(e.pointerId), now = positionOf(e);
+  if (!old) return;
+  const other = [...pointers].find(([id]) => id != e.pointerId)?.[1];
+  const size = p => Math.hypot(p[0] - other[0], p[1] - other[1]);
+  if (other) zoom(size(now) / size(old), ...other);   // two fingers
+  else { view.x += now[0] - old[0]; view.y += now[1] - old[1]; move(); }
+  moved += Math.hypot(now[0] - old[0], now[1] - old[1]);
+  if (moved > 4) area.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, now);
+};
+area.onpointerup = area.onpointercancel = area.onpointerleave = e => { pointers.delete(e.pointerId); };
+area.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), ...positionOf(e)); }, {passive: false});
+function act(target) {
+  const id = target.closest("[data-id]")?.dataset.id ?? null;
+  if (target.closest(".switch")) toggle(id); else pick(id);
+}
+area.onclick = e => { if (moved <= 4) act(e.target); };
+area.onkeydown = e => {
+  if (e.key == "Escape") pick(null);
+  if (e.key == "Enter" || e.key == " ") { e.preventDefault(); act(e.target); }
+};
+$("closer").onclick = () => zoom(1.3);
+$("farther").onclick = () => zoom(1 / 1.3);
+$("fit").onclick = () => fit(picture);
+$("clock").onchange = () => arrange();
+
+for (const path of allPaths) {
+  const button = document.createElement("button"), mark = document.createElement("i");
+  mark.style.background = `var(${colorOf(path)})`;
+  button.append(mark, path.replace(TOP + "/", "") || "block design");
+  button.value = path;
+  button.onclick = () => show(path);
+  $("modules").append(button);
+}
+if (elk) show(TOP);
+else $("wait").textContent = "Could not load elkjs from cdn.jsdelivr.net. It arranges the blocks.";
+new ResizeObserver(() => { if (picture) fit(picture); }).observe(area);
+</script>
+</body>
+</html>
