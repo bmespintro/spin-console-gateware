@@ -39,7 +39,8 @@ all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
 
 # ---------------- bitstreams ----------------
-# build/z7010/ gets the Vivado project, the log and the timing and utilization reports
+# build/z7010/ gets the Vivado project, the log, the timing and utilization reports, and
+# layout.html, a page that shows the finished design on the chip
 build/spin-console-%.bin: $(SOURCES) build/version
 	@mkdir -p build/$*
 ifeq ($(BUILD_HOST),)
@@ -50,7 +51,7 @@ else
 	$(SYNC)
 	ssh -t $(BUILD_HOST) 'make -C $(BUILD_DIR) $@ VIVADO="$(VIVADO)" VERSION="$(VERSION)"'; \
 	  result=$$?; \
-	  rsync -a --include='*.rpt' --include='vivado.*' --exclude='*' \
+	  rsync -a --include='*.rpt' --include='*.html' --include='vivado.*' --exclude='*' \
 	    $(BUILD_HOST):$(BUILD_DIR)/build/$*/ build/$*/; \
 	  exit $$result
 	rsync $(BUILD_HOST):$(BUILD_DIR)/$@ $@

@@ -39,6 +39,9 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 - **New source files** belong in `rtl/` or `xdc/`. Then run `rm -r build/gui-*` and `make project` again.
 - **Changes to the block design** in the GUI are lost with the project. Copy the commands from the Tcl Console into `tcl/block_design.tcl`.
 
+## Diagrams
+**The design on the chip:** every build writes `build/z7010/layout.html` (or `z7020`), a page that shows where every LUT and flip-flop ended up, the wires between them, and the slowest paths. Vivado has no command that exports its own view of this, so `tcl/layout.tcl` saves everything that the page needs to draw it again. To see it in Vivado, open the checkpoint `build/z7010/project/spin_console.runs/impl_1/system_wrapper_routed.dcp`.
+
 ## Layout
 | Path | Contents |
 | --- | --- |
@@ -51,6 +54,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 | `xdc/` | pins and timing constraints |
 | `tcl/block_design.tcl` | processor, clock, reset and AXI around our logic |
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |
+| `tcl/layout.tcl`, `scripts/layout.html` | show the finished design on the chip |
 | `scripts/version.py` | version number from the git tags |
 | `scripts/check_registers.py` | compares the register map with the Verilog |
 | `docs/` | documentation |

@@ -36,6 +36,15 @@ if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} {
 open_run impl_1
 report_utilization -file $sc_reports/utilization.rpt
 report_timing_summary -max_paths 10 -file $sc_reports/timing.rpt
+
+# A picture of the design on the chip. It also helps to see why a path is slow, so it comes
+# before the timing check. If it fails, the build goes on without it.
+source $sc_root/tcl/layout.tcl
+if {[catch {sc_write_layout $sc_root/scripts/layout.html $sc_reports/layout.html}]} {
+  puts "WARNING: could not write $sc_reports/layout.html\n$errorInfo"
+  file delete $sc_reports/layout.html
+}
+
 set file [open $sc_reports/timing.rpt]
 set timing [read $file]
 close $file

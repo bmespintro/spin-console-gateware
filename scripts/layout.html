@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<!-- layout.html - draws the finished design on the chip, like Vivado's Device window.
+     tcl/layout.tcl writes a copy of this page into build/, with the lists that it draws. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>spin-console layout</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #141414);  --panel: light-dark(#f4f4f2, #1f1f1e);  --line: light-dark(#d9d9d5, #3a3a38);
+  --ink: light-dark(#191919, #efefef);   --soft: light-dark(#5f5f5c, #a8a8a4);   --pick: light-dark(#d1190f, #ff6a5e);
+  /* the chip: tiles with logic, with switches, and with something else */
+  --logic: light-dark(#e9e9e5, #262625); --switches: light-dark(#f4f4f1, #1c1c1b); --special: light-dark(#d8d8d2, #343432);
+  /* our modules in alphabetical order, and everything from AMD */
+  --c0: light-dark(#257de0, #338ced); --c1: light-dark(#f47230, #e76624); --c2: light-dark(#00b894, #00a888);
+  --c3: light-dark(#f2a600, #d28e05); --c4: light-dark(#ee7fac, #e24d8b); --c5: light-dark(#008a17, #0aac23);
+  --c6: light-dark(#6a4ce2, #9887ef); --c7: light-dark(#ec4647, #eb6263); --amd: light-dark(#8b8b86, #85857f);
+}
+* { box-sizing: border-box; min-width: 0 }
+html, body { height: 100% }
+body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; background: var(--page); color: var(--ink);
+  font: 15px/1.45 system-ui, sans-serif }
+main { position: relative; overflow: hidden }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair }
+#tip { position: absolute; max-width: 340px; padding: 5px 9px; border-radius: 4px; background: var(--ink); color: var(--page);
+  font-size: 13px; overflow-wrap: anywhere; pointer-events: none }
+#zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px }
+aside { overflow-y: auto; padding: 18px 18px 40px; background: var(--panel); border-left: 1px solid var(--line) }
+h1 { margin: 0; font-size: 21px; line-height: 1.2 }
+h2 { margin: 22px 0 4px; font-size: 15px }
+p { margin: 6px 0; color: var(--soft) }
+button, input { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 4px }
+#zoom button { min-width: 40px; height: 40px }
+input[type=search] { width: 100%; height: 40px; margin-top: 10px; padding: 0 10px; font-size: 16px }
+label { display: flex; gap: 8px; align-items: center; min-height: 32px }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--c0); outline-offset: -2px }
+/* a list of things to click: color, name, note */
+.list button { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; text-align: left; background: none; border: 0 }
+.list button:hover, .list button[aria-pressed=true] { background: var(--page) }
+.list button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--ink) }
+.list i { flex: none; width: 11px; height: 11px; border-radius: 2px }
+.list b { flex: 1 0 34%; font-weight: 500; overflow-wrap: anywhere }
+.list small { font-size: 13px; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums }
+#picked { margin-top: 14px; padding: 12px; background: var(--page); border: 1px solid var(--line); border-radius: 4px }
+#picked h2 { margin: 0; overflow-wrap: anywhere }
+#picked p { font-size: 13px; overflow-wrap: anywhere }
+#picked .list { max-height: 260px; overflow-y: auto }
+#picked .list button { padding: 4px 0; font-size: 13px }
+@media (max-width: 760px) {
+  html, body { height: auto }
+  body { grid-template-columns: minmax(0, 1fr) }
+  main { height: 62vh }
+  aside { border: 0; border-top: 1px solid var(--line) }
+}
+</style>
+</head>
+<body>
+<main>
+  <canvas id="chip" tabindex="0" role="img" aria-label="The chip with the logic and wires in use. The lists on this page hold the same information."></canvas>
+  <output id="tip" hidden></output>
+  <div id="zoom">
+    <button id="closer" aria-label="Zoom in">+</button>
+    <button id="farther" aria-label="Zoom out">&minus;</button>
+    <button id="fit">Fit</button>
+  </div>
+</main>
+<aside>
+  <h1>spin-console on the chip</h1>
+  <p id="about"></p>
+  <p>Drag to move and scroll to zoom. Click a cell or a wire to see what it is connected to.</p>
+  <input type="search" id="search" placeholder="Find a cell or net" aria-label="Find a cell or net">
+  <div id="found" class="list"></div>
+  <section id="picked" hidden><h2></h2><p></p><div class="list"></div></section>
+  <h2>Our modules</h2><div id="ours" class="list"></div>
+  <h2>From AMD</h2><div id="amd" class="list"></div>
+  <h2>Slowest paths</h2><div id="paths" class="list"></div>
+  <h2>Show</h2>
+  <label><input type="checkbox" id="wires" checked> Wires</label>
+  <label><input type="checkbox" id="clock"> Clock network</label>
+</aside>
+<script id="data" type="text/plain">
+@LAYOUT@
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+// ---------------- the lists from tcl/layout.tcl ----------------
+const tiles = [], cells = [], nets = [], paths = [];
+const pickFrom = (list, numbers) => numbers ? numbers.split(" ").map(n => list[n]) : [];
+let part, saved;
+for (const line of $("data").textContent.split("\n")) {
+  const [kind, ...v] = line.split("\t");
+  if (kind == "part") [part, saved] = v;
+  if (kind == "tile") tiles.push({name: v[0], type: v[1], column: +v[2], row: +v[3]});
+  if (kind == "cell") cells.push({name: v[0], type: v[1], site: v[2], bel: v[3].split(".").pop(), tile: tiles[v[4]], ins: [], outs: []});
+  if (kind == "net") nets.push({name: v[0], clock: v[1].includes("CLOCK"), from: pickFrom(cells, v[2]), to: pickFrom(cells, v[3]), nodes: [], pips: []});
+  if (kind == "node") nets.at(-1).nodes.push({wire: v[0].split("/")[1], tiles: pickFrom(tiles, v[1]), next: []});
+  if (kind == "pip") nets.at(-1).pips.push({tile: tiles[v[0]], ends: [nets.at(-1).nodes[v[1]], nets.at(-1).nodes[v[2]]]});
+  if (kind == "path") paths.push({slack: v[0], delay: +v[1], logic: +v[2], start: v[3], end: v[4], cells: pickFrom(cells, v[5])});
+}
+for (const net of nets) {
+  for (const cell of net.from) cell.outs.push(net);
+  for (const cell of net.to) cell.ins.push(net);
+}
+
+// ---------------- modules ----------------
+// Our modules are the instances in spin_console_0. The rest of the block design is from AMD.
+const OURS = "system_i/spin_console_0/inst/";
+const modules = {};
+for (const cell of cells) {
+  const ours = cell.name.startsWith(OURS);
+  const levels = cell.name.replace(ours ? OURS : "system_i/", "").split("/");
+  const name = levels.length > 1 ? levels.shift() : ours ? "spin_console" : "pins";
+  cell.module = modules[name] ??= {name, ours, cells: [], nets: []};
+  cell.module.cells.push(cell);
+  cell.short = levels.join("/");
+}
+const sorted = Object.values(modules).sort((a, b) => a.name.localeCompare(b.name));
+const ours = sorted.filter(m => m.ours), amd = sorted.filter(m => !m.ours);
+for (const m of sorted) m.color = m.ours && ours.indexOf(m) < 8 ? "--c" + ours.indexOf(m) : "--amd";
+// a net belongs to the module that drives it
+for (const net of nets) if (!net.clock) (net.from[0] ?? net.to[0])?.module.nets.push(net);
+
+// ---------------- where the tiles are ----------------
+// Vivado gives the column and row of a tile, but not its size. So a column gets the width that
+// suits its widest tile, and rows without logic (clock distribution, edges) are flatter.
+const WIDTHS = [[/^CLB/, 3], [/^INT_[LR]$/, 1.7], [/^(BRAM|DSP)_[LR]$/, 2.2], [/^CMT_TOP/, 3], [/^[LR]IOB/, 2.4],
+  [/^[LR]IOI/, 1.4], [/^CLK_BUFG/, 1.6], [/^CFG_CENTER/, 2.4], [/^PCIE_NULL/, 0.8]];
+const ROW = 1.25, widths = [], heights = [];
+for (const t of tiles) {
+  widths[t.column] = Math.max(widths[t.column] ?? 0.3, WIDTHS.find(([type]) => type.test(t.type))?.[1] ?? 0.3);
+  heights[t.row] = Math.max(heights[t.row] ?? 0.4, /^(CLB|INT_[LR]$|PCIE_NULL)/.test(t.type) ? ROW : 0.4);
+}
+const edges = sizes => Array.from(sizes, s => s ?? 0.3).reduce((all, s) => [...all, all.at(-1) + s], [0]);
+const X = edges(widths), Y = edges(heights);
+// A tall tile, such as a block RAM, is listed in its lowest row, with nothing in the rows above
+tiles.slice().sort((a, b) => a.column - b.column || a.row - b.row).forEach((t, i, all) => {
+  const top = all[i - 1]?.column == t.column ? all[i - 1].row + 1 : 0;
+  t.box = [X[t.column], Y[top], X[t.column + 1] - X[t.column], Y[t.row + 1] - Y[top]];
+});
+// The processor takes the place of many tiles, which are all of the type PCIE_NULL
+const inside = tiles.filter(t => t.type == "PCIE_NULL");
+const processor = [Math.min(...inside.map(t => t.box[0])), Math.min(...inside.map(t => t.box[1])), 0, 0];
+processor[2] = Math.max(...inside.map(t => t.box[0] + t.box[2])) - processor[0];
+processor[3] = Math.max(...inside.map(t => t.box[1] + t.box[3])) - processor[1];
+const isProcessor = tile => tile.type.startsWith("PSS");
+
+// ---------------- where the cells are ----------------
+// A CLB has two slices. Each has four rows, A at the bottom and D at the top, and in each row two
+// LUTs that share their inputs, a piece of the carry chain and two flip-flops.
+const SLOTS = {"6LUT": [0, .34], "5LUT": [.36, .13], FF: [.66, .17], "5FF": [.86, .13]};   // start and width
+const sliceBox = (tile, right) => [tile.box[0] + (right ? 1.55 : 0.1), tile.box[1] + 0.07, 1.35, ROW - 0.14];
+const rowOf = letter => "DCBA".indexOf(letter) / 4;
+for (const cell of cells) {
+  const [x, y, w, h] = cell.tile.box, number = +cell.site.match(/\d+$/);
+  if (cell.site.startsWith("SLICE")) {
+    const [sx, sy, sw, sh] = sliceBox(cell.tile, cell.site.match(/X(\d+)/)[1] % 2), slot = SLOTS[cell.bel.slice(1)];
+    cell.box = slot ? [sx + slot[0] * sw, sy + (rowOf(cell.bel[0]) + .02) * sh, slot[1] * sw, .21 * sh] : [sx + .52 * sw, sy, .09 * sw, sh];
+  } else if (isProcessor(cell.tile)) {
+    cell.box = cell.type == "PS7" ? processor : null;   // its pads have no place of their own
+  } else if (cell.site.startsWith("BUFGCTRL")) {        // 16 in a tile
+    cell.box = [x + (number % 4) * w / 4 + .05, y + (number % 16 >> 2) * h / 4 + .1, w / 4 - .1, h / 4 - .2];
+  } else {                                              // some have two in a tile, one above the other
+    const pin = /^(IOB|ILOGIC|OLOGIC)/.test(cell.site), pair = pin ? h > ROW : /^(RAMB18|DSP48)/.test(cell.site);
+    const upper = pin ? number > cell.tile.name.match(/\d+$/) : number % 2;
+    cell.box = pair ? [x + .15, y + .1 + (upper ? 0 : h / 2), w - .3, h / 2 - .2] : [x + .15, y + .1, w - .3, Math.min(h, 4) - .2];
+  }
+}
+
+// ---------------- where the wires are ----------------
+// The pins of a slice are next to their LUT or flip-flop. Every other wire has a place in the
+// tile that depends only on its name, so that parallel wires do not cover each other. In a tall
+// tile, it is in the row where the wire comes from or goes to.
+const PIN = /^CLBL[LM]_(LL|L|M)_([A-D])([1-6]|[IXQ]|MUX|)$/;
+const places = {};
+function place({wire, tiles}, tile) {
+  const [, side, letter, pin] = tile.type.startsWith("CLB") && wire.match(PIN) || [];
+  if (side) {
+    const [x, y, w, h] = sliceBox(tile, side == "L");
+    return [x + w * (pin == "" ? .34 : pin == "Q" || pin == "MUX" ? 1 : 0), y + h * (rowOf(letter) + (+pin || 3) / 28)];
+  }
+  if (!places[wire]) {
+    let hash = 0;
+    for (const letter of wire) hash = Math.imul(hash ^ letter.charCodeAt(0), 0x5bd1e995) ^ hash >>> 15;
+    places[wire] = [.1 + .8 * (hash >>> 24) / 255, .1 + .8 * (hash >>> 16 & 255) / 255];
+  }
+  const row = tile.box[3] > ROW ? tiles.find(t => t.box[3] <= ROW)?.box ?? [0, tile.box[1], 0, Math.min(4, tile.box[3])] : tile.box;
+  return [tile.box[0] + places[wire][0] * tile.box[2], row[1] + places[wire][1] * row[3]];
+}
+const distance = (a, b) => Math.abs(a.box[0] - b.box[0]) + Math.abs(a.box[1] - b.box[1]);
+for (const net of nets) {
+  net.lines = [];
+  for (const node of net.nodes) {
+    // The tiles of a node are in no particular order. So start with the one farthest from the
+    // first, which is an end of the wire, and go on with the nearest one each time.
+    const left = node.tiles.filter(t => !isProcessor(t));
+    let from = left[0], sign = -1;
+    const points = [];
+    while (left.length) {
+      from = left.reduce((best, t) => sign * distance(t, from) < sign * distance(best, from) ? t : best);
+      sign = 1;
+      left.splice(left.indexOf(from), 1);
+      points.push(place(node, from));
+    }
+    if (points.length > 1) net.lines.push({points, node});
+  }
+  for (const {tile, ends: [a, b]} of net.pips) {
+    a.next.push(b);
+    b.next.push(a);
+    if (!isProcessor(tile)) net.lines.push({points: [place(a, tile), place(b, tile)], node: b, other: a});
+  }
+}
+
+// ---------------- drawing ----------------
+// Everything is drawn in the units from above, and the canvas scales it. A Path2D holds all
+// parts of one color, so a frame needs only a few commands.
+const canvas = $("chip"), context = canvas.getContext("2d");
+const view = {scale: 1, x: 0, y: 0};   // pixels per unit, and the pixel of the upper left corner
+let picked = null;                     // what the user has clicked, see pick()
+const rectangles = boxes => {
+  const path = new Path2D();
+  for (const box of boxes) if (box) path.rect(...box);
+  return path;
+};
+const polylines = lines => {
+  const path = new Path2D();
+  for (const {points} of lines) points.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p));
+  return path;
+};
+const tilesLike = type => rectangles(tiles.filter(t => type.test(t.type)).map(({box: [x, y, w, h]}) => [x + .04, y + .04, w - .08, h - .08]));
+const ground = {"--logic": tilesLike(/^CLB/), "--switches": tilesLike(/^INT_[LR]$/),
+  "--special": tilesLike(/^(BRAM|DSP)_[LR]$|^[LR]IO[BI]|^CMT_TOP|^CLK_BUFG|^CFG_CENTER/)};
+const emptySlots = rectangles(tiles.filter(t => t.type.startsWith("CLB")).flatMap(t => [0, 1].flatMap(right => {
+  const [x, y, w, h] = sliceBox(t, right);
+  return [...Object.values(SLOTS).flatMap(([start, width]) => [0, 1, 2, 3].map(row => [x + start * w, y + (row / 4 + .02) * h, width * w, .21 * h])),
+    [x + .52 * w, y, .09 * w, h]];
+})));
+for (const m of sorted) {
+  m.boxes = rectangles(m.cells.filter(c => c.type != "PS7").map(c => c.box));
+  m.wires = polylines(m.nets.flatMap(n => n.lines));
+}
+const clockWires = polylines(nets.filter(n => n.clock).flatMap(n => n.lines));
+const captions = [["BRAM_[LR]", "block RAM"], ["DSP_[LR]", "DSP"], ["[LR]IOB33", "pins"], ["CLK_BUFG_BOT_R", "clock"]].flatMap(([type, text]) =>
+  [...new Set(tiles.filter(t => RegExp(`^${type}$`).test(t.type)).map(t => t.column))].map(column => [column, text]));
+
+// Canvas does not know CSS variables, so ask the browser for their value in the current theme
+const probe = document.head.appendChild(document.createElement("i"));
+const color = name => (probe.style.color = `var(${name})`, getComputedStyle(probe).color);
+
+function draw() {
+  const ratio = devicePixelRatio, {width, height} = canvas.getBoundingClientRect();
+  if (canvas.width != Math.round(width * ratio) || canvas.height != Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  const {scale} = view, pixel = 1 / scale;
+  const fill = (path, name, alpha = 1) => { context.globalAlpha = alpha; context.fillStyle = color(name); context.fill(path); };
+  const stroke = (path, name, alpha, size) => {
+    context.globalAlpha = alpha; context.strokeStyle = color(name); context.lineWidth = size * pixel; context.stroke(path);
+  };
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * view.x, ratio * view.y);
+  context.lineJoin = "round";
+
+  for (const name in ground) fill(ground[name], name);
+  fill(rectangles([processor]), "--special");
+  if (scale > 24) stroke(emptySlots, "--soft", .3, .6);
+  // everything that is not picked fades into the background
+  const faded = picked ? .12 : 1, wire = Math.min(1.5, Math.max(.6, scale / 22));
+  if ($("clock").checked) stroke(clockWires, "--soft", .5 * faded, wire);
+  if ($("wires").checked) for (const m of sorted) stroke(m.wires, m.color, .5 * faded, wire);
+  for (const m of sorted) fill(m.boxes, m.color, picked ? .25 : 1);
+  if (picked) {
+    for (const [path, name] of picked.wires) stroke(path, name, 1, wire + .8);
+    for (const m of new Set(picked.cells.map(c => c.module))) fill(rectangles(picked.cells.filter(c => c.module == m && c.type != "PS7").map(c => c.box)), m.color);
+    stroke(rectangles(picked.cells.map(c => c.box)), "--ink", 1, 1);
+  }
+
+  // text has a fixed size in pixels
+  context.globalAlpha = 1;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.textBaseline = "middle";
+  context.textAlign = "center";
+  context.font = "13px system-ui, sans-serif";
+  context.fillStyle = color("--soft");
+  const toX = x => x * scale + view.x, toY = y => y * scale + view.y;
+  const caption = (text, x, y, upright) => {
+    context.save();
+    context.translate(toX(x), toY(y));
+    if (upright) context.rotate(-Math.PI / 2);
+    context.fillText(text, 0, 0);
+    context.restore();
+  };
+  caption("processor (ARM)", processor[0] + processor[2] / 2, processor[1] + processor[3] / 2, processor[2] * scale < 110);
+  for (const [column, text] of captions) {
+    if ((X[column + 1] - X[column]) * scale > 13) caption(text, (X[column] + X[column + 1]) / 2, Y.at(-1) * .1, true);
+  }
+  // names in the cells, as soon as they are large enough
+  context.textAlign = "left";
+  context.font = "11px system-ui, sans-serif";
+  for (const cell of cells) {
+    const {box, short, type} = cell;
+    if (!box || type == "PS7" || box[2] * scale < 60) continue;
+    context.fillStyle = picked && !picked.cells.includes(cell) ? color("--soft") : "#141414";
+    const x = toX(box[0]), y = toY(box[1] + box[3] / 2);
+    if (x < -300 || x > width || y < 0 || y > height) continue;
+    const letters = Math.floor(box[2] * scale / 6.2) - 1;
+    context.fillText(short.length > letters ? "\u2026" + short.slice(1 - letters) : short, x + 4, y);
+  }
+}
+let waiting = false;
+const redraw = () => { if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; draw(); }); } };
+
+// ---------------- moving around ----------------
+function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+  factor = Math.min(400, Math.max(2, view.scale * factor)) / view.scale;
+  view.x = x - (x - view.x) * factor;
+  view.y = y - (y - view.y) * factor;
+  view.scale *= factor;
+  redraw();
+}
+function fit(boxes = [[0, 0, X.at(-1), Y.at(-1)]], margin = 0, largest = 400) {
+  const [x0, y0] = [0, 1].map(i => Math.min(...boxes.map(b => b[i])) - margin);
+  const [x1, y1] = [0, 1].map(i => Math.max(...boxes.map(b => b[i] + b[i + 2])) + margin);
+  view.scale = Math.min(largest, .96 * canvas.clientWidth / (x1 - x0), .96 * canvas.clientHeight / (y1 - y0));
+  view.x = canvas.clientWidth / 2 - view.scale * (x0 + x1) / 2;
+  view.y = canvas.clientHeight / 2 - view.scale * (y0 + y1) / 2;
+  redraw();
+}
+
+// ---------------- picking ----------------
+// Shows something in full color, lists what belongs to it, and fades the rest.
+// It has a title, a note, cells, wires as [path, color], and rows for the list.
+function pick(what) {
+  picked = what;
+  const box = $("picked");
+  box.hidden = !what?.title;
+  if (what?.title) {
+    box.querySelector("h2").textContent = what.title;
+    box.querySelector("p").textContent = what.note;
+    list(box.querySelector(".list"), what.rows);
+  }
+  for (const id of ["ours", "amd", "paths"]) for (const button of $(id).children) button.setAttribute("aria-pressed", button.what == what?.button);
+  redraw();
+}
+// Fills a list with buttons: {name, note, color, what: the object it stands for, click}
+function list(element, rows) {
+  element.replaceChildren(...rows.map(row => {
+    const button = document.createElement("button"), [mark, name, note] = ["i", "b", "small"].map(tag => document.createElement(tag));
+    if (row.color) { mark.style.background = `var(${row.color})`; button.append(mark); }
+    name.textContent = row.name;
+    note.textContent = row.note ?? "";
+    button.append(name, note);
+    button.what = row.what;
+    button.onclick = row.click;
+    return button;
+  }));
+}
+const cellRow = (cell, note) => ({name: cell.short, note: note ?? cell.type, color: cell.module.color, click: () => { pickCell(cell); reveal([cell]); }});
+const netRow = (net, note) => ({name: net.name.split("/").pop(), note, color: net.from[0]?.module.color, click: () => { pickNet(net); reveal([...net.from, ...net.to]); }});
+const plural = (n, word) => `${n} ${word}${n == 1 ? "" : "s"}`;
+// Zooms to the cells, unless all of them are visible and large enough already
+function reveal(some) {
+  const boxes = some.map(c => c.box).filter(Boolean), [w, h] = [canvas.clientWidth, canvas.clientHeight];
+  const visible = ([x, y]) => x * view.scale + view.x > 0 && x * view.scale + view.x < w && y * view.scale + view.y > 0 && y * view.scale + view.y < h;
+  if (boxes.length && !(view.scale > 12 && boxes.every(visible))) fit(boxes, 3, 45);
+  redraw();
+}
+
+function pickCell(cell) {
+  pick({title: cell.short, note: `${cell.type} in ${cell.module.name}, at ${cell.site} (${cell.bel}). Red wires leave it, dark ones arrive. ${cell.name}`,
+    cells: [cell, ...cell.outs.filter(n => !n.clock).flatMap(n => n.to), ...cell.ins.filter(n => !n.clock).flatMap(n => n.from)],
+    wires: [[polylines(cell.ins.filter(n => !n.clock).flatMap(n => branch(n, cell))), "--ink"], [polylines(cell.outs.filter(n => !n.clock).flatMap(n => n.lines)), "--pick"]],
+    rows: [...cell.outs.map(n => netRow(n, "to " + n.to.length)), ...cell.ins.map(n => netRow(n, "in"))]});
+}
+function pickNet(net) {
+  pick({title: net.name.split("/").pop(), note: `Net with ${plural(net.to.length, "load")} and ${net.pips.length} switches. ${net.name}`,
+    cells: [...net.from, ...net.to], wires: [[polylines(net.lines), "--pick"]],
+    rows: [...net.from.map(c => cellRow(c, "drives it")), ...net.to.map(c => cellRow(c))]});
+}
+function pickModule(module) {
+  pick(picked?.button == module ? null : {button: module, cells: module.cells, wires: [[module.wires, module.color]]});
+}
+// The part of a net from its source to one of the cells that it drives
+function branch(net, cell) {
+  // Go through the switches from the source, the only node that no switch leads to, and
+  // remember how each node was reached. The loop also visits the nodes that it adds.
+  const driven = new Set(net.pips.map(pip => pip.ends[1])), source = net.nodes.find(node => !driven.has(node));
+  const before = new Map([[source, null]]);
+  for (const node of before.keys()) for (const next of node?.next ?? []) if (!before.has(next)) before.set(next, node);
+  // The wires that end at the cell: in its half of the CLB, and in its row, if there are any
+  const right = cell.site.startsWith("SLICE") ? cell.site.match(/X(\d+)/)[1] % 2 : null;
+  let ends = net.nodes.filter(node => node.next.length == 1 && before.get(node) && node.tiles.includes(cell.tile)
+    && (right === null || right == /^CLBL[LM]_L_/.test(node.wire)));
+  const sameRow = ends.filter(node => node.wire.match(PIN)?.[2] == cell.bel[0]);
+  if (sameRow.length) ends = sameRow;
+  const used = new Set();
+  for (let node of ends) for (; node; node = before.get(node)) used.add(node);
+  return ends.length ? net.lines.filter(({node, other}) => used.has(node) && (!other || used.has(other))) : net.lines;
+}
+function pickPath(path) {
+  // Vivado lists the cells of a path, so follow the nets from the start to put them in order
+  const left = new Set(path.cells), order = [cells.find(c => path.start.startsWith(c.name + "/"))], lines = [];
+  while (order.at(-1)) {
+    const cell = order.at(-1);
+    left.delete(cell);
+    const net = cell.outs.find(n => n.to.some(c => left.has(c))), next = net?.to.find(c => left.has(c));
+    if (next) lines.push(...branch(net, next));
+    order.push(next);
+  }
+  order.pop();
+  pick({button: path, title: `${path.slack} ns to spare`,
+    note: `The signal needs ${path.delay.toFixed(2)} ns, and spends ${Math.round(100 - 100 * path.logic / path.delay)} % of that in wires and switches.`,
+    cells: order, wires: [[polylines(lines), "--pick"]], rows: order.map(c => cellRow(c))});
+  fit(order.map(c => c.box).filter(Boolean), 4, 45);
+}
+
+// The cell at a point, or the wire closest to it
+function find(x, y) {
+  const cell = cells.findLast(({box}) => box && x > box[0] && x < box[0] + box[2] && y > box[1] && y < box[1] + box[3]);
+  if (cell && cell.type != "PS7") return {cell};
+  let closest = 5 / view.scale, net;
+  for (const n of nets) {
+    if (n.clock ? !$("clock").checked : !$("wires").checked) continue;
+    for (const {points} of n.lines) for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1], [bx, by] = points[i];
+      if (Math.min(ax, bx) > x + closest || Math.max(ax, bx) < x - closest || Math.min(ay, by) > y + closest || Math.max(ay, by) < y - closest) continue;
+      const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+      const d = Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y);
+      if (d < closest) [closest, net] = [d, n];
+    }
+  }
+  return {net, cell: net ? undefined : cell};
+}
+
+// ---------------- mouse, touch and keys ----------------
+const pointers = new Map();
+let moved = 0;
+canvas.onpointerdown = e => { pointers.set(e.pointerId, [e.offsetX, e.offsetY]); moved = 0; canvas.setPointerCapture(e.pointerId); $("tip").hidden = true; };
+canvas.onpointermove = e => {
+  const old = pointers.get(e.pointerId), now = [e.offsetX, e.offsetY];
+  if (!old) {   // no button: tell what is under the mouse
+    const {cell, net} = find((now[0] - view.x) / view.scale, (now[1] - view.y) / view.scale), tip = $("tip");
+    tip.hidden = !cell && !net;
+    tip.textContent = cell ? `${cell.short} (${cell.type}), ${cell.module.name}` : net ? `net ${net.name.replace(OURS, "")}` : "";
+    tip.style.left = Math.min(now[0] + 14, canvas.clientWidth - tip.offsetWidth - 4) + "px";
+    tip.style.top = Math.min(now[1] + 16, canvas.clientHeight - tip.offsetHeight - 4) + "px";
+    return;
+  }
+  const other = [...pointers].find(([id]) => id != e.pointerId)?.[1];
+  if (other) {   // two fingers
+    const size = p => Math.hypot(p[0] - other[0], p[1] - other[1]);
+    zoom(size(now) / size(old), other[0], other[1]);
+  } else { view.x += now[0] - old[0]; view.y += now[1] - old[1]; redraw(); }
+  moved += Math.hypot(now[0] - old[0], now[1] - old[1]);
+  pointers.set(e.pointerId, now);
+};
+canvas.onpointerup = canvas.onpointercancel = e => {
+  pointers.delete(e.pointerId);
+  if (moved > 4 || e.type == "pointercancel") return;
+  const {cell, net} = find((e.offsetX - view.x) / view.scale, (e.offsetY - view.y) / view.scale);
+  cell ? pickCell(cell) : net ? pickNet(net) : pick(null);
+};
+canvas.onpointerleave = () => { $("tip").hidden = true; };
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.offsetX, e.offsetY); }, {passive: false});
+canvas.onkeydown = e => {
+  const step = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key];
+  if (step) { view.x += step[0]; view.y += step[1]; redraw(); }
+  else if (e.key == "+") zoom(1.4);
+  else if (e.key == "-") zoom(1 / 1.4);
+  else if (e.key == "0") fit();
+  else if (e.key == "Escape") pick(null);
+  else return;
+  e.preventDefault();
+};
+$("closer").onclick = () => zoom(1.6);
+$("farther").onclick = () => zoom(1 / 1.6);
+$("fit").onclick = () => { pick(null); fit(); };
+$("wires").onchange = $("clock").onchange = redraw;
+$("search").oninput = () => {
+  const text = $("search").value.trim().toLowerCase(), has = x => x.name.toLowerCase().includes(text);
+  list($("found"), text.length < 2 ? [] : [...cells.filter(has).slice(0, 12).map(c => cellRow(c)), ...nets.filter(has).slice(0, 12).map(n => netRow(n, "net"))]);
+};
+
+// ---------------- the lists beside the chip ----------------
+// These numbers are the same as in Vivado's report: two LUTs in one row of a slice share their
+// hardware and count as one, and a RAMB18 is half of a block RAM
+const luts = some => new Set(some.filter(c => /^[A-D][56]LUT$/.test(c.bel)).map(c => c.site + c.bel[0])).size;
+const flipFlops = some => some.filter(c => c.bel.endsWith("FF")).length;
+const count = (some, type) => some.filter(c => c.type.startsWith(type)).length;
+function moduleRow(m) {
+  const parts = [plural(luts(m.cells), "LUT"), plural(flipFlops(m.cells), "FF")];
+  const rams = count(m.cells, "RAMB36") + count(m.cells, "RAMB18") / 2, dsps = count(m.cells, "DSP48");
+  if (rams) parts.push(plural(rams, "BRAM"));
+  if (dsps) parts.push(plural(dsps, "DSP"));
+  return {name: m.name, note: parts.map(part => part.replace(" ", "\u00a0")).join(", "), color: m.color, what: m, click: () => pickModule(m)};
+}
+list($("ours"), ours.map(moduleRow));
+list($("amd"), amd.filter(m => luts(m.cells) || flipFlops(m.cells)).map(moduleRow));
+const last = name => name.split("/").at(-2);
+list($("paths"), paths.map(p => ({name: `${last(p.start)} to ${last(p.end)}`, note: `${p.slack} ns`, what: p,
+  color: p.cells.at(-1)?.module.color, click: () => picked?.button == p ? pick(null) : pickPath(p)})));
+$("about").textContent = `${part}, saved ${saved}. In use: ${luts(cells)} of ${tiles.filter(t => t.type.startsWith("CLB")).length * 8} LUTs, ${flipFlops(cells)} flip-flops.`;
+
+new ResizeObserver(() => { if (view.scale == 1) fit(); else redraw(); }).observe(canvas);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+</script>
+</body>
+</html>
