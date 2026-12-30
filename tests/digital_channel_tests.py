@@ -93,17 +93,10 @@ async def stop_drops_everything(dut):
 @cocotb.test
 async def deadline_in_past_plays_now(dut):
     """A deadline that has already passed will be played immediately"""
-    await start(dut)
-    # Play something at 10
-    await queue(dut, 10, 0x6F)
-    # Wait until it's played at 12
-    assert await out_at(dut, 12) == 0x6F
-    # Queue a change for the past (5)
-    await queue(dut, 5, 0xAA)
-    # No change for 2 cycles
-    assert await out_at(dut, 14) == 0x6F
-    # Change on the 3rd cycle
-    assert await out_at(dut, 15) == 0xAA
+    await start(dut, 1000)
+    await queue(dut, 10, 0xAA)
+    assert await out_at(dut, 1002) == IDLE
+    assert await out_at(dut, 1003) == 0xAA
 
 
 @cocotb.test
