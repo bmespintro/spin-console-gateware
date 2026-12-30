@@ -76,6 +76,7 @@ class Board:
         self.write("IDLE_DIG", 0)
         self.write("CTRL", 1)
         self.write("LED", 0)
+        self.write("CLR_ERR", 1)
 
     def wait_until(self, deadline):
         while self.now() < deadline:
@@ -94,7 +95,7 @@ def connection():
 
 @pytest.fixture
 def board(connection, request, record_property):
-    """The board in a known state: nothing is queued, and all outputs and LEDs are off."""
+    """The board in a known state: nothing is queued, and all outputs, LEDs and errors are off."""
     record_property("description", (request.function.__doc__ or "").split("\n")[0])
     connection.reset()
     yield connection

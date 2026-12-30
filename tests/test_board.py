@@ -63,20 +63,23 @@ def test_change_on_time(board):
     board.wait_until(deadline)
     assert board.read("OUT_STATE") == 0x3C00
     assert board.read("DIG_FIFO") == 0
+    assert board.read("ERRORS") == 0
 
 
 def test_late_change(board):
-    """A change with a deadline in the past plays at once."""
+    """A change with a deadline in the past plays at once and sets the late flag."""
     board.queue(0, 0x3C00)
     assert board.read("OUT_STATE") == 0x3C00
+    assert board.read("ERRORS") == 0x01
 
 
 def test_full_fifo(board):
-    """17 changes fit and play in order, the 18th is ignored."""
+    """17 changes fit and play in order, the 18th is ignored and sets the refused flag."""
     deadline = board.now() + SECOND
     for i in range(18):
         board.queue(deadline + i * SECOND // 10, (i + 1) << 8)
     assert board.read("DIG_FIFO") == 17
+    assert board.read("ERRORS") == 0x80
     assert board.now() < deadline, "the connection is too slow for this test"
     states = [0]
     end = time.monotonic() + 3.5

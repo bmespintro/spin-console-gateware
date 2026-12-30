@@ -12,6 +12,7 @@ ID = 0x0_0000
 DNA_LO = 0x0_0004
 DNA_HI = 0x0_0008
 LED = 0x0_0030
+ERRORS = 0x1_0010
 IDLE_DIG = 0x1_0048
 CTRL = 0x1_1000
 DIG_FIFO = 0x1_1008
@@ -135,3 +136,12 @@ async def leds_and_dna_are_connected(dut):
     await ClockCycles(dut.aclk, 57 * 16, FallingEdge)
     assert await read(dut, DNA_LO) == 0x89AB_CDEF
     assert await read(dut, DNA_HI) == 0x0123_4567
+
+
+@cocotb.test(**LIMIT)
+async def late_change_sets_the_error_flag(dut):
+    """The late flag gets from the synthesiser to the ERRORS register."""
+    await start(dut)
+    await queue(dut, 0, 0x11)
+    await ClockCycles(dut.aclk, 5, FallingEdge)  # it has to pass through the FIFO first
+    assert await read(dut, ERRORS) == 0x01

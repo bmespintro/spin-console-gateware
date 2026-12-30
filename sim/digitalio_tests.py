@@ -125,6 +125,13 @@ async def late_changes_raise_late(dut):
     assert int(dut.late.value) == 0
     await offer(dut, 100, 0x3C)
     assert int(dut.late.value) == 1
+    await FallingEdge(dut.clk)
+    assert int(dut.late.value) == 0
+
+    # on time, it stays low
+    await offer(dut, 1100, 0x55)
+    await wait_until(dut, 1100)
+    assert int(dut.late.value) == 0
 
 
 @cocotb.test

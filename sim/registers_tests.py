@@ -10,17 +10,20 @@ DNA_LO = 0x0_0004
 DNA_HI = 0x0_0008
 LED = 0x0_0030
 VERSION = 0x0_006C
+ERRORS = 0x1_0010
+CLR_ERR = 0x1_0014
 T_NOW_LO = 0x1_0020
 T_NOW_HI = 0x1_0024
 IDLE_DIG = 0x1_0048
 OUT_STATE = 0x1_0054
+DIG_COMMIT = 0x1_1018
 
 
 async def start(dut):
     """Reset the registers, with 0 at all inputs."""
     for port in ("wr_en", "wr_addr", "wr_data", "wr_strb", "rd_en", "rd_addr"):
         getattr(dut, port).value = 0
-    for port in ("dna", "led_status", "t_now", "dig_state", "dig_ready", "dig_level"):
+    for port in ("dna", "led_status", "t_now", "dig_state", "dig_ready", "dig_late", "dig_level"):
         getattr(dut, port).value = 0
     dut.rst.value = 1
     Clock(dut.clk, 8, "ns").start()
@@ -115,3 +118,43 @@ async def ignores_unused_addresses(dut, address):
     await write(dut, address, 0xFFFF)
     assert await read(dut, address) == 0
     assert await read(dut, IDLE_DIG) == 0x12A5
+
+
+@cocotb.test
+async def late_stays_until_cleared(dut):
+    """One cycle of dig_late sets bit 0 of ERRORS, and only CLR_ERR clears it."""
+    await start(dut)
+    assert await read(dut, ERRORS) == 0
+    dut.dig_late.value = 1
+    await FallingEdge(dut.clk)
+    dut.dig_late.value = 0
+    await ClockCycles(dut.clk, 5, FallingEdge)
+    assert await read(dut, ERRORS) == 0x01
+    await write(dut, CLR_ERR, 1)
+    await FallingEdge(dut.clk)
+    assert await read(dut, ERRORS) == 0
+
+
+@cocotb.test
+async def refused_only_without_space(dut):
+    """A commit sets bit 7 of ERRORS only if the FIFO isn't ready."""
+    await start(dut)
+    dut.dig_ready.value = 1
+    await write(dut, DIG_COMMIT, 1)
+    await FallingEdge(dut.clk)
+    assert await read(dut, ERRORS) == 0
+    dut.dig_ready.value = 0
+    await write(dut, DIG_COMMIT, 1)
+    await FallingEdge(dut.clk)
+    assert await read(dut, ERRORS) == 0x80
+
+
+@cocotb.test
+async def new_error_survives_clearing(dut):
+    """An error in the same cycle as the clear is not lost."""
+    await start(dut)
+    await write(dut, CLR_ERR, 1)
+    dut.dig_late.value = 1
+    await FallingEdge(dut.clk)
+    dut.dig_late.value = 0
+    assert await read(dut, ERRORS) == 0x01
