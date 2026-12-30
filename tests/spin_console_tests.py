@@ -5,10 +5,13 @@ The modules have their own tests, so these only have to show that everything is 
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge
 
 # register addresses, relative to 0x4000_0000
 ID = 0x0_0000
+DNA_LO = 0x0_0004
+DNA_HI = 0x0_0008
+LED = 0x0_0030
 IDLE_DIG = 0x1_0048
 CTRL = 0x1_1000
 DIG_FIFO = 0x1_1008
@@ -121,3 +124,14 @@ async def stop_brings_back_the_idle_state(dut):
     assert await pins_at(dut, 400) == 0xA5
     assert await pins_at(dut, 1100) == 0xA5
     assert await read(dut, DIG_FIFO) == 0
+
+
+@cocotb.test(**LIMIT)
+async def leds_and_dna_are_connected(dut):
+    """The LED register reaches the pins, and the DNA arrives in its registers."""
+    await start(dut)
+    await write(dut, LED, 0x5)
+    assert int(dut.led_o.value) == 0x05
+    await ClockCycles(dut.aclk, 57 * 16, FallingEdge)
+    assert await read(dut, DNA_LO) == 0x89AB_CDEF
+    assert await read(dut, DNA_HI) == 0x0123_4567

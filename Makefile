@@ -7,7 +7,7 @@
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                run the testbenches (needs Icarus Verilog)
 #   make test               run the tests in tests/ (needs Icarus Verilog, cocotb and pytest)
-#   make lint               check the Verilog (needs Verilator) and docs/registers.md
+#   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
 #   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
 
@@ -116,9 +116,12 @@ $(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
 test:
 	python3 -m pytest -p no:cacheprovider tests $(ARGS)
 
+# Icarus makes sure that the sources are plain Verilog, because Verilator and cocotb also
+# accept SystemVerilog.
 lint:
-	python3 scripts/check_registers.py
+	iverilog -g2005 -Wall -t null -s spin_console $(RTL) $(MODELS)
 	verilator --lint-only -Wall --top-module spin_console $(RTL) $(MODELS)
+	python3 scripts/check_registers.py
 
 # ---------------- documentation ----------------
 # GitHub does the same after every push to main, see .github/workflows/docs.yml

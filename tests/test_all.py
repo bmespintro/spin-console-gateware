@@ -8,9 +8,12 @@ from cocotb_tools.runner import get_runner
 ROOT = Path(__file__).parent.parent
 SOURCES = sorted(ROOT.glob("rtl/*.v")) + sorted(ROOT.glob("tb/models/*.v"))
 
+# Verilog parameters for the modules that need other values than the defaults
+PARAMETERS = {"registers": {"GATEWARE_VERSION": 0x0001_0203, "RELEASE": 1}}
+
 
 # For a new module, add its name here and write its tests in <module>_tests.py.
-@pytest.mark.parametrize("module", ["digital_channel", "spin_console"])
+@pytest.mark.parametrize("module", ["device_dna", "digital_channel", "registers", "spin_console"])
 def test_module(module, record_property):
     build_dir = ROOT / "build" / "tests" / module
     results = build_dir / "results.xml"
@@ -22,11 +25,12 @@ def test_module(module, record_property):
     runner = get_runner("icarus")
     # Only this module and what it uses is built, so an unfinished top level breaks nothing else.
     # waves=True writes <module>.fst into the build folder. That needs Icarus' SystemVerilog
-    # mode, so "make lint" and "make sim" are the ones that keep our sources plain Verilog.
+    # mode, so "make lint" is what keeps our sources plain Verilog.
     runner.build(
         sources=SOURCES,
         hdl_toplevel=module,
         build_args=["-Wall"],
+        parameters=PARAMETERS.get(module, {}),
         build_dir=build_dir,
         always=True,
         waves=True,
