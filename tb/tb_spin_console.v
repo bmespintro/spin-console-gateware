@@ -89,9 +89,10 @@ module tb_spin_console;
 
   `include "axi_bfm.vh"
 
-  localparam [18:0] CTRL      = 19'h1_1000, FIFO_LEVEL = 19'h1_1004,
-                    DIG_T_LO  = 19'h1_1008, DIG_T_HI   = 19'h1_100C,
-                    DIG_STATE = 19'h1_1010, DIG_COMMIT = 19'h1_1014;
+  localparam [18:0] CTRL       = 19'h1_1000, DIG_READY = 19'h1_1004,
+	                DIG_FIFO   = 19'h1_1008, DIG_T_LO  = 19'h1_100C,
+					DIG_T_HI   = 19'h1_1010, DIG_STATE = 19'h1_1014,
+					DIG_COMMIT = 19'h1_1018;
   reg [47:0] deadline;
 
   // queue one change of the digital outputs
@@ -182,65 +183,75 @@ module tb_spin_console;
     // A deadline in the past is played immediately
     deadline = dut.t_now + 48'd500;
     queue_change(deadline, 16'h003C);
-    axi_read(FIFO_LEVEL, v);
+    axi_read(DIG_FIFO, v);
     check("FIFO_LEVEL while waiting", v, 32'd1);
     wait (dut.t_now == deadline + 1) #1;
     check("DIO just before", {24'd0, dio}, 32'hA5);
     wait (dut.t_now == deadline + 2) #1;
     check("DIO just after", {24'd0, dio}, 32'h3C);
-    axi_read(FIFO_LEVEL, v);
+    axi_read(DIG_FIFO, v);
     check("FIFO_LEVEL after", v, 32'd0);
 
-    // a late change plays right away: on the pins 3 cycles after the commit
+    // a late change plays right away: on the pins 4 cycles after the commit
     queue_change(dut.t_now - 48'd100, 16'h0081);
     check("late: committed", {31'd0, dut.dig_commit}, 32'd1);
-    @(posedge clk) #1;
-    check("late: waiting", {31'd0, dut.dig_ready}, 32'd0);
-    @(posedge clk) #1;
-    check("late: played", {31'd0, dut.dig_ready}, 32'd1);
+    repeat (3) @(posedge clk);
+    #1;
     check("late: pins not yet", {24'd0, dio}, 32'h3C);
     @(posedge clk) #1;
     check("late: on the pins", {24'd0, dio}, 32'h81);
 
-    // while one change waits, a second commit is ignored, whatever its deadline
-    deadline = dut.t_now + 48'd500;
-    queue_change(deadline, 16'h0011);
-    queue_change(deadline - 48'd200, 16'h0022);
-    wait (dut.t_now == deadline + 1) #1;
-    check("refused: nothing early", {24'd0, dio}, 32'h81);  // the state before this test
-    wait (dut.t_now == deadline + 2) #1;
-    check("refused: first plays", {24'd0, dio}, 32'h11);
+    // full: 16 changes fit into the FIFO and one into the synthesiser, the 18th is refused
+    deadline = dut.t_now + 48'd1000;
+    for (i = 0; i < 18; i = i + 1) begin
+      queue_change(deadline + i, 16'h0040 + i);
+    end
+    axi_read(DIG_FIFO, v);
+    check("full: level", v, 32'd17);
+
+    // the 17 changes follow each other on every cycle
+    for (i = 0; i < 17; i = i + 1) begin
+      wait (dut.t_now == deadline + i + 2) #1;
+      check("full: in order", {24'd0, dio}, 32'h40 + i);
+    end
+
+    // the last one stays, because the 18th was never stored
     repeat (20) @(posedge clk);
     #1;
-    check("refused: second never", {24'd0, dio}, 32'h11);
+    check("full: 18th was refused", {24'd0, dio}, 32'h50);
+
+    // Let it all play
+    repeat (200) @(posedge clk);
+    #1;
+
 
     // a change in the far future doesn't play too soon
     deadline = dut.t_now + 48'h1_0000_0000;
     queue_change(deadline, 16'h003C);
-    axi_read(FIFO_LEVEL, v);
+    axi_read(DIG_FIFO, v);
     check("FIFO_LEVEL while waiting", v, 32'd1);
-    check("DIO just after", {24'd0, dio}, 32'h11);
+    check("DIO just after", {24'd0, dio}, 32'h50);
     repeat (100) @(posedge clk);
     #1;
-    check("DIO after 100 cycles", {24'd0, dio}, 32'h11);
-    axi_read(FIFO_LEVEL, v);
+    check("DIO after 100 cycles", {24'd0, dio}, 32'h50);
+    axi_read(DIG_FIFO, v);
     check("FIFO_LEVEL after 100 cycles", v, 32'd1);
+
 
     // stop brings back the idle state and drops the waiting change
     axi_write(IDLE_DIG, 32'hDEAD_12A5, 4'hF);
     queue_change(dut.t_now + 48'h1_0000_0000, 16'h00FF);
-    axi_read(FIFO_LEVEL, v);
-    check("stop: change is waiting", v, 32'd1);
+    axi_read(DIG_FIFO, v);
+    check("stop: change is waiting", v, 32'd2);
     axi_write(CTRL, 32'd1, 4'hF);
-    check("stop: pins right after", {24'd0, dio}, 32'h11);  // the state before this test
+    check("stop: pins right after", {24'd0, dio}, 32'h50);  // the state before this test
     @(posedge clk) #1;
-    check("stop: synthesiser after 1 cycle", {16'd0, dut.digital_out}, 32'h12A5);
-    check("stop: pins after 1 cycle", {24'd0, dio}, 32'h11);
+    check("stop: synthesiser after 1 cycle", {16'd0, dut.dig_out}, 32'h12A5);
+    check("stop: pins after 1 cycle", {24'd0, dio}, 32'h50);
     @(posedge clk) #1;
     check("stop: pins after 2 cycles", {24'd0, dio}, 32'hA5);
-    axi_read(FIFO_LEVEL, v);
+    axi_read(DIG_FIFO, v);
     check("stop: nothing waiting", v, 32'd0);
-
 
 
     // addresses without a register are answered and change nothing

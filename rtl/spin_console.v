@@ -103,37 +103,40 @@ module spin_console #(
   );
 
   // digital outputs
-  wire [15:0] digital_idle;
-  wire [15:0] digital_out;
-  reg [7:0] digital_phys;
+  wire [15:0] dig_idle;
+  wire [15:0] dig_out;
+  reg [7:0] dig_phys;
   //reg [7:0]  digital_virt = 8'h0;
   wire dig_ready;
   wire [47:0] dig_deadline;
   wire [15:0] dig_set;
+  wire [9:0] dig_level;
   wire dig_stop;
   wire dig_commit;
 
-  digitalio digitalio (
+  digital_channel #(
+    .ADDR_BITS(4)
+  ) dig_synth (
     .clk(aclk),
     .rst(!aresetn),
     .stop(dig_stop),
     .t_now(t_now),
-    .state_idle(digital_idle),
-    .state_in(dig_set),
-    .deadline_in(dig_deadline),
-    .tx_valid(dig_commit),
+    .idle(dig_idle),
+    .rx({dig_deadline, dig_set}),
+    .rx_valid(dig_commit),
     .rx_ready(dig_ready),
-    .out(digital_out)
+    .level(dig_level),
+    .out(dig_out)
   );
 
   // Store the DIO state on clock edges
-  initial digital_phys = 8'h0;
+  initial dig_phys = 8'h0;
   always @(posedge aclk) begin
-    digital_phys <= digital_out[7:0];
+    dig_phys <= dig_out[7:0];
     //digital_virt <= digital_out[15:8];
   end
 
-  assign dio_o = digital_phys;
+  assign dio_o = dig_phys;
 
   // tie the config wires into the register handler
   registers #(
@@ -153,9 +156,10 @@ module spin_console #(
     .led_status(led_status),
     .led_user(led_user),
     .t_now(t_now),
-    .dig_state(digital_out),
-    .dig_idle(digital_idle),
+    .dig_state(dig_out),
+    .dig_idle(dig_idle),
     .dig_ready(dig_ready),
+    .dig_level(dig_level),
     .dig_deadline(dig_deadline),
     .dig_set(dig_set),
     .dig_stop(dig_stop),

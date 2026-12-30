@@ -1,3 +1,7 @@
+`timescale 1ns / 1ps
+// digital_channel.v - full digital synth pipeline,
+// including a FIFO and the digital decoder stage
+
 module digital_channel #(
   parameter integer ADDR_BITS = 4  // the FIFO holds 2^ADDR_BITS changes
 ) (
@@ -14,19 +18,18 @@ module digital_channel #(
 
   output wire [15:0] out
 );
-  // from the FIFO to the synthesiser
+  // wires from the FIFO to the synthesiser
   wire [63:0] next;
   wire next_valid, next_ready;
   wire [ADDR_BITS:0] fifo_level;
 
-  // here: one fifo and one digitalio
-
+  // FIFO instance, fixed 64-bit width, parametric depth
   fifo #(
     .WIDTH    (64),
     .ADDR_BITS(ADDR_BITS)
   ) fifo (
     .clk     (clk),
-    .rst     (rst),
+    .rst     (rst || stop),
     .rx      (rx),
     .rx_valid(rx_valid),
     .rx_ready(rx_ready),
@@ -36,6 +39,7 @@ module digital_channel #(
     .level   (fifo_level)
   );
 
+  // Digital synth
   digitalio synth (
     .clk       (clk),
     .rst       (rst),

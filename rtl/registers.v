@@ -39,6 +39,7 @@ module registers #(
 
   // digital
   input  wire        dig_ready,
+  input  wire [9:0]  dig_level,
   output reg  [47:0] dig_deadline,
   output reg  [15:0] dig_set,
   output reg         dig_stop,
@@ -58,11 +59,12 @@ module registers #(
                     IDLE_DIG   = SEQUENCER    + 19'h048,
                     OUT_STATE  = SEQUENCER    + 19'h054,
 				    CTRL       = INJECTION    + 19'h000,
-					FIFO_LEVEL = INJECTION    + 19'h004,
-					DIG_T_LO   = INJECTION    + 19'h008,
-					DIG_T_HI   = INJECTION    + 19'h00C,
-					DIG_STATE  = INJECTION    + 19'h010,
-					DIG_COMMIT = INJECTION    + 19'h014;
+					DIG_READY  = INJECTION    + 19'h004,
+					DIG_FIFO   = INJECTION    + 19'h008,
+					DIG_T_LO   = INJECTION    + 19'h00C,
+					DIG_T_HI   = INJECTION    + 19'h010,
+					DIG_STATE  = INJECTION    + 19'h014,
+					DIG_COMMIT = INJECTION    + 19'h018;
 
 
   localparam [31:0] ID_VALUE = {24'h53_5043, 7'd0, RELEASE != 0};
@@ -116,7 +118,8 @@ module registers #(
         DIG_T_LO:   rd_data <= dig_deadline[31:0];
         DIG_T_HI:   rd_data <= {16'd0, dig_deadline[47:32]};
         DIG_STATE:  rd_data <= {16'd0, dig_set};
-        FIFO_LEVEL: rd_data <= {31'd0, !dig_ready};
+        DIG_FIFO:   rd_data <= {22'd0, dig_level};
+        DIG_READY:  rd_data <= {31'd0, dig_ready};
         default:    rd_data <= 32'd0;                          // return zero for invalid reads
       endcase
     end

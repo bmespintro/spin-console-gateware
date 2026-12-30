@@ -91,16 +91,17 @@ One bit per digital channel, in bits 15:0. The sequencer is still a work in prog
 
 ## Digital output
 
-One change of the digital outputs at a set time. Preliminary, these registers will change.
+Send one state and deadline into the 
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
 | `0x4001_1000` | [CTRL](#digital-output) | W | – | bit 0: 1 stops, and the outputs return to `IDLE_DIG` |
-| `0x4001_1004` | [FIFO_LEVEL](#digital-output) | R | 0 | number of waiting changes, 0 or 1 |
-| `0x4001_1008` | [DIG_T_LO](#digital-output) | R/W | 0 | deadline in clock cycles, bits 31:0 |
-| `0x4001_100C` | [DIG_T_HI](#digital-output) | R/W | 0 | deadline in clock cycles, bits 47:32 |
-| `0x4001_1010` | [DIG_STATE](#digital-output) | R/W | 0 | new state of the digital outputs, bits 15:0 |
-| `0x4001_1014` | [DIG_COMMIT](#digital-output) | W | – | bit 0: 1 queues the change |
+| `0x4001_1004` | [DIG_READY](#digital-output) | R | 0 | bit 0: whether the digital stage is accepting writes |
+| `0x4001_1008` | [DIG_FIFO](#digital-output) | R | 0 | number of waiting changes, bits 9:0 |
+| `0x4001_100C` | [DIG_T_LO](#digital-output) | R/W | 0 | deadline in clock cycles, bits 31:0 |
+| `0x4001_1010` | [DIG_T_HI](#digital-output) | R/W | 0 | deadline in clock cycles, bits 47:32 |
+| `0x4001_1014` | [DIG_STATE](#digital-output) | R/W | 0 | new state of the digital outputs, bits 15:0 |
+| `0x4001_1018` | [DIG_COMMIT](#digital-output) | W | – | bit 0: 1 queues the change |
 
 To queue a change, wait until `FIFO_LEVEL` is 0, write the deadline and the state, then write 1 to `DIG_COMMIT`. The pins change 2 cycles after `T_NOW` reaches the deadline, or right away if it has already passed. They keep the new state until the next change or a stop. A commit is ignored while another change is waiting.
 
