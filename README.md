@@ -40,7 +40,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 - **Changes to the block design** in the GUI are lost with the project. Copy the commands from the Tcl Console into `tcl/block_design.tcl`.
 
 ## Diagrams
-**Block diagram:** `make diagram` writes `build/diagram.html`, a page that shows the modules, registers and logic in `rtl/` and how they are connected. Click on a block to see its source code. The command needs [Yosys](https://github.com/YosysHQ/yosys) but not Vivado, and the page needs an internet connection, because it loads [elkjs](https://github.com/kieler/elkjs) to arrange the blocks.
+**Block diagram:** `make diagram` writes `build/diagram.html`, a page that shows the modules, registers and logic in `rtl/` and how they are connected. Click on a block to see its source code. The command needs [Yosys](https://github.com/YosysHQ/yosys) but not Vivado, and the page needs an internet connection, because it loads [elkjs](https://github.com/kieler/elkjs) to arrange the blocks. The diagram for `main` is also [on the website](https://bmespintro.github.io/spin-console-gateware/diagram.html).
 
 **The design on the chip:** every build writes `build/z7010/layout.html` (or `z7020`), a page that shows where every LUT and flip-flop ended up, the wires between them, and the slowest paths. Vivado has no command that exports its own view of this, so `tcl/layout.tcl` saves everything that the page needs to draw it again. To see it in Vivado, open the checkpoint `build/z7010/project/spin_console.runs/impl_1/system_wrapper_routed.dcp`.
 

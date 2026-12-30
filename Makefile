@@ -9,7 +9,7 @@
 #   make sim                test the Verilog in a simulation (needs Icarus Verilog, cocotb, pytest)
 #   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
 #   make diagram            draw the Verilog as an interactive block diagram (needs Yosys)
-#   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
+#   make docs               build the documentation (needs what is in docs/requirements.txt)
 #   make clean              delete everything that was generated
 
 # Settings for this computer go into local.mk, which git ignores, for example:
@@ -135,6 +135,7 @@ diagram:
 docs:
 	python3 scripts/check_registers.py
 	python3 -m sphinx -W -b html docs build/docs
+	python3 scripts/diagram.py build/docs/diagram.html
 
 clean:
 	rm -rf build .Xil

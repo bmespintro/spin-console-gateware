@@ -1,3 +1,4 @@
 sphinx~=9.2
 myst-parser~=5.2
 furo==2025.12.19
+yowasp-yosys~=0.72.0  # for the block diagram, if there is no other Yosys

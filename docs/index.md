@@ -4,4 +4,5 @@ FPGA gateware for [spin-console](https://github.com/bmespintro/spin-console), a 
 
 ```{toctree}
 registers
+Block diagram <https://bmespintro.github.io/spin-console-gateware/diagram.html>
 ```
