@@ -26,7 +26,8 @@ module digital_channel #(
   // FIFO instance, fixed 64-bit width, parametric depth
   fifo #(
     .WIDTH    (64),
-    .ADDR_BITS(ADDR_BITS)
+    .ADDR_BITS(ADDR_BITS),
+    .RAM_STYLE("distributed")
   ) fifo (
     .clk     (clk),
     .rst     (rst || stop),

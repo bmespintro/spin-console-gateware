@@ -3,7 +3,12 @@
 
 module fifo #(
   parameter WIDTH = 64,  // FIFO width in bits
-  parameter ADDR_BITS = 4  // the depth is (1 << ADDR_BITS) 
+  parameter ADDR_BITS = 4,  // the depth is (1 << ADDR_BITS) 
+  // Memory type: "block", "distributed" (LUTs), or "auto" to let the tools decide. Only an
+  // attribute uses this, so the linter would call it unused.
+  /* verilator lint_off UNUSEDPARAM */
+  parameter RAM_STYLE = "auto"
+  /* verilator lint_on UNUSEDPARAM */
 ) (
   // timing and reset
   input  wire               clk,
@@ -25,8 +30,11 @@ module fifo #(
 
   localparam integer DEPTH = 1 << ADDR_BITS;
 
-  reg [WIDTH-1:0] mem[0:DEPTH-1];
-  reg [ADDR_BITS:0] rx_ptr, tx_ptr;  // one bit more than the address
+  // Declare the registers with the selected backing
+  (* ram_style = RAM_STYLE *) reg [WIDTH-1:0] mem[0:DEPTH-1];
+
+  // One bit more than the address
+  reg [ADDR_BITS:0] rx_ptr, tx_ptr;
 
   // Connect the outputs 
   assign tx       = mem[tx_ptr[(ADDR_BITS-1):0]];  // transmit
