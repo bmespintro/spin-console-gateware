@@ -91,7 +91,7 @@ One bit per digital channel, in bits 15:0. The sequencer is still a work in prog
 
 ## Digital output
 
-Send one state and deadline into the 
+Send one state and deadline into the digital synth FIFO. Used for debugging, will be driven by the sequence decoder in the release version.
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
