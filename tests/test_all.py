@@ -8,12 +8,18 @@ from cocotb_tools.runner import get_runner
 ROOT = Path(__file__).parent.parent
 SOURCES = sorted(ROOT.glob("rtl/*.v")) + sorted(ROOT.glob("tb/models/*.v"))
 
-# Verilog parameters for the modules that need other values than the defaults
-PARAMETERS = {"registers": {"GATEWARE_VERSION": 0x0001_0203, "RELEASE": 1}}
-
-
+# The small modules come before those that contain them. So if several fail, look at the first.
 # For a new module, add its name here and write its tests in <module>_tests.py.
-@pytest.mark.parametrize("module", ["device_dna", "digital_channel", "registers", "spin_console"])
+MODULES = ["device_dna", "registers", "fifo", "digitalio", "digital_channel", "spin_console"]
+
+# Verilog parameters for the modules that need other values than the defaults
+PARAMETERS = {
+    "registers": {"GATEWARE_VERSION": 0x0001_0203, "RELEASE": 1},
+    "fifo": {"WIDTH": 8, "ADDR_BITS": 2},
+}
+
+
+@pytest.mark.parametrize("module", MODULES)
 def test_module(module, record_property):
     build_dir = ROOT / "build" / "tests" / module
     results = build_dir / "results.xml"
