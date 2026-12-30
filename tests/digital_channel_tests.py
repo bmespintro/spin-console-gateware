@@ -1,0 +1,95 @@
+"""Tests of digital_channel. Each one starts from a reset, so their order doesn't matter."""
+
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import FallingEdge, RisingEdge
+
+IDLE = 0x12A5
+
+
+async def count(dut):
+    """The 48-bit clock, which spin_console.v provides in the real design."""
+    while True:
+        await RisingEdge(dut.clk)
+        dut.t_now.value = (int(dut.t_now.value) + 1) % 2**48
+
+
+async def start(dut, t_now=0):
+    """Reset everything: nothing is queued and the outputs are idle."""
+    dut.t_now.value = t_now
+    dut.idle.value = IDLE
+    dut.stop.value = 0
+    dut.rx.value = 0
+    dut.rx_valid.value = 0
+    dut.rst.value = 1
+    Clock(dut.clk, 8, "ns").start()
+    for _ in range(3):
+        await FallingEdge(dut.clk)
+    dut.rst.value = 0
+    cocotb.start_soon(count(dut))
+
+
+async def queue(dut, deadline, state):
+    """Offer one change for one clock cycle."""
+    dut.rx.value = deadline << 16 | state
+    dut.rx_valid.value = 1
+    await FallingEdge(dut.clk)
+    dut.rx_valid.value = 0
+
+
+async def out_at(dut, time):
+    """Wait until the given time and return the outputs."""
+    assert int(dut.t_now.value) <= time, "this time is already over"
+    while int(dut.t_now.value) < time:
+        await FallingEdge(dut.clk)
+    return int(dut.out.value)
+
+
+@cocotb.test
+async def plays_on_time(dut):
+    await start(dut)
+    await queue(dut, 100, 0x3C)
+    assert dut.level.value == 1
+    assert await out_at(dut, 100) == IDLE
+    assert await out_at(dut, 101) == 0x3C
+    assert dut.level.value == 0
+
+
+@cocotb.test
+async def plays_on_consecutive_cycles(dut):
+    await start(dut)
+    for i in range(10):
+        await queue(dut, 100 + i, 0x40 + i)
+    for i in range(10):
+        assert await out_at(dut, 101 + i) == 0x40 + i
+
+
+@cocotb.test
+async def refuses_the_18th_change(dut):
+    await start(dut)
+    for i in range(18):
+        await queue(dut, 100 + i, 0x40 + i)
+    assert dut.level.value == 17
+    assert dut.rx_ready.value == 0
+    assert await out_at(dut, 200) == 0x40 + 16
+
+
+@cocotb.test
+async def stop_drops_everything(dut):
+    await start(dut)
+    for i in range(5):
+        await queue(dut, 100 + i, 0x40 + i)
+    dut.stop.value = 1
+    await FallingEdge(dut.clk)
+    dut.stop.value = 0
+    assert dut.level.value == 0
+    assert await out_at(dut, 200) == IDLE
+
+
+@cocotb.test
+@cocotb.parametrize(boundary=[2**32, 2**40])
+async def waits_across_a_boundary(dut, boundary):
+    await start(dut, t_now=boundary - 20)
+    await queue(dut, boundary + 20, 0x3C)
+    assert await out_at(dut, boundary + 20) == IDLE
+    assert await out_at(dut, boundary + 21) == 0x3C

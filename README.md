@@ -15,7 +15,7 @@ You need Vivado 2025.1 (the free edition is enough), GNU make, git and Python 3.
 make                                    # both bitstreams, into build/
 make z7010                              # only one of them
 make load HOST=rp-xxxxxx.local          # load it onto a board (CHIP=z7020 for the Gen 2)
-make sim lint                           # checks without Vivado (Icarus Verilog, Verilator)
+make sim test lint                      # checks without Vivado (Icarus Verilog, cocotb, Verilator)
 ```
 
 The build stops with an error if the timing is not met. The reports are in `build/z7010/` and `build/z7020/`. Read the list of critical warnings that it prints near the end, there should be none.
@@ -46,6 +46,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 | `rtl/device_dna.v` | reads the device DNA, a number that identifies the FPGA |
 | `rtl/axil_bridge.v` | turns the AXI4-Lite protocol into simple read and write pulses |
 | `tb/` | testbenches, one `tb_*.v` file each, and models of Xilinx primitives in `tb/models/` |
+| `tests/` | tests in Python with [cocotb](https://www.cocotb.org/), one `<module>_tests.py` file for each module |
 | `xdc/` | pins and timing constraints |
 | `tcl/block_design.tcl` | processor, clock, reset and AXI around our logic |
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |

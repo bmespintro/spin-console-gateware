@@ -9,3 +9,5 @@ local.mk
 *.jou
 *.log
 *.str
+
+__pycache__/

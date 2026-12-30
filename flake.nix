@@ -13,7 +13,7 @@
       packages = with pkgs; [
         iverilog
         verilator
-        python3
+        (python3.withPackages (ps: [ps.cocotb ps.pytest]))
       ];
     };
   };

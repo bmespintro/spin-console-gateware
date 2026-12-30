@@ -6,6 +6,7 @@
 #   make load HOST=...      build if needed, then load it onto a board over SSH
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                run the testbenches (needs Icarus Verilog)
+#   make test               run the tests in tests/ (needs Icarus Verilog, cocotb and pytest)
 #   make lint               check the Verilog (needs Verilator) and docs/registers.md
 #   make docs               build the documentation (needs Sphinx, see docs/requirements.txt)
 #   make clean              delete everything that was generated
@@ -33,7 +34,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) sync project load sim $(TESTS) lint docs clean FORCE
+.PHONY: all $(CHIPS) sync project load sim $(TESTS) test lint docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -109,6 +110,11 @@ $(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
 	iverilog -g2005 -Wall -I tb -o build/sim/$@.vvp $< $(RTL) $(MODELS)
 	cd build/sim && vvp -n $@.vvp | tee $@.log
 	@grep -q '^PASS' build/sim/$@.log
+
+# Add ARGS=-s to see the list of tests. COCOTB_TEST_FILTER=stop runs only those with "stop"
+# in their name.
+test:
+	python3 -m pytest -p no:cacheprovider tests $(ARGS)
 
 lint:
 	python3 scripts/check_registers.py
