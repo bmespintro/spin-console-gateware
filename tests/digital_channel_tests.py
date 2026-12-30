@@ -47,16 +47,18 @@ async def out_at(dut, time):
 
 @cocotb.test
 async def plays_on_time(dut):
+    """A single change appears one cycle after its deadline."""
     await start(dut)
     await queue(dut, 100, 0x3C)
-    assert dut.level.value == 1
+    assert int(dut.level.value) == 1
     assert await out_at(dut, 100) == IDLE
     assert await out_at(dut, 101) == 0x3C
-    assert dut.level.value == 0
+    assert int(dut.level.value) == 0
 
 
 @cocotb.test
 async def plays_on_consecutive_cycles(dut):
+    """Ten changes, each one cycle after the last, all play on time."""
     await start(dut)
     for i in range(10):
         await queue(dut, 100 + i, 0x40 + i)
@@ -66,29 +68,32 @@ async def plays_on_consecutive_cycles(dut):
 
 @cocotb.test
 async def refuses_the_18th_change(dut):
+    """16 changes fit into the FIFO and one into the synthesiser, the next is ignored."""
     await start(dut)
     for i in range(18):
         await queue(dut, 100 + i, 0x40 + i)
-    assert dut.level.value == 17
-    assert dut.rx_ready.value == 0
+    assert int(dut.level.value) == 17
+    assert int(dut.rx_ready.value) == 0
     assert await out_at(dut, 200) == 0x40 + 16
 
 
 @cocotb.test
 async def stop_drops_everything(dut):
+    """STOP empties the FIFO and the synthesiser, and the outputs go idle."""
     await start(dut)
     for i in range(5):
         await queue(dut, 100 + i, 0x40 + i)
     dut.stop.value = 1
     await FallingEdge(dut.clk)
     dut.stop.value = 0
-    assert dut.level.value == 0
+    assert int(dut.level.value) == 0
     assert await out_at(dut, 200) == IDLE
 
 
 @cocotb.test
 @cocotb.parametrize(boundary=[2**32, 2**40])
 async def waits_across_a_boundary(dut, boundary):
+    """A change waits while the time crosses a power of two."""
     await start(dut, t_now=boundary - 20)
     await queue(dut, boundary + 20, 0x3C)
     assert await out_at(dut, boundary + 20) == IDLE

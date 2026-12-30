@@ -83,6 +83,7 @@ async def pins_at(dut, time):
 
 @cocotb.test(**LIMIT)
 async def identifies_itself(dut):
+    """The ID register has the value of a development build."""
     await start(dut)
     assert await read(dut, ID) == 0x5350_4300
 
@@ -90,14 +91,16 @@ async def identifies_itself(dut):
 @cocotb.test(**LIMIT)
 @cocotb.parametrize(pin=range(8))
 async def idle_state_reaches_the_pins(dut, pin):
+    """Each bit of the idle state sets its own pin and no other."""
     await start(dut)
     await write(dut, IDLE_DIG, 1 << pin)
     await FallingEdge(dut.aclk)  # the pin register follows one cycle later
-    assert dut.dio_o.value == 1 << pin
+    assert int(dut.dio_o.value) == 1 << pin
 
 
 @cocotb.test(**LIMIT)
 async def change_reaches_the_pins_on_time(dut):
+    """A change from the registers is on the pins two cycles after its deadline."""
     await start(dut)
     await queue(dut, 500, 0x3C)
     assert await read(dut, DIG_FIFO) == 1
@@ -108,6 +111,7 @@ async def change_reaches_the_pins_on_time(dut):
 
 @cocotb.test(**LIMIT)
 async def stop_brings_back_the_idle_state(dut):
+    """STOP drops the waiting change and brings back the idle state."""
     await start(dut)
     await write(dut, IDLE_DIG, 0xA5)
     await queue(dut, 200, 0x3C)

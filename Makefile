@@ -111,7 +111,7 @@ $(TESTS): %: tb/%.v $(RTL) $(MODELS) $(wildcard tb/*.vh)
 	cd build/sim && vvp -n $@.vvp | tee $@.log
 	@grep -q '^PASS' build/sim/$@.log
 
-# Add ARGS=-s to see the list of tests. COCOTB_TEST_FILTER=stop runs only those with "stop"
+# Add ARGS=-s for the full simulator output. COCOTB_TEST_FILTER=stop runs only those with "stop"
 # in their name.
 test:
 	python3 -m pytest -p no:cacheprovider tests $(ARGS)
