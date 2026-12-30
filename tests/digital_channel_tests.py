@@ -91,6 +91,22 @@ async def stop_drops_everything(dut):
 
 
 @cocotb.test
+async def deadline_in_past_plays_now(dut):
+    """A deadline that has already passed will be played immediately"""
+    await start(dut)
+    # Play something at 10
+    await queue(dut, 10, 0x6F)
+    # Wait until it's played at 12
+    assert await out_at(dut, 12) == 0x6F
+    # Queue a change for the past (5)
+    await queue(dut, 5, 0xAA)
+    # No change for 2 cycles
+    assert await out_at(dut, 14) == 0x6F
+    # Change on the 3rd cycle
+    assert await out_at(dut, 15) == 0xAA
+
+
+@cocotb.test
 @cocotb.parametrize(boundary=[2**32, 2**40])
 async def waits_across_a_boundary(dut, boundary):
     """A change waits while the time crosses a power of two."""
