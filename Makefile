@@ -4,6 +4,7 @@
 #   make z7010              build only one of them (z7010 or z7020)
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
 #   make load HOST=...      build if needed, then load it onto a board over SSH
+#   make test HOST=...      load it onto a board, then test it there (needs pytest)
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                test the Verilog in a simulation (needs Icarus Verilog, cocotb, pytest)
 #   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
@@ -32,7 +33,7 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) sync project load sim lint docs clean FORCE
+.PHONY: all $(CHIPS) sync project load test sim lint docs clean FORCE
 
 all: $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
@@ -100,6 +101,14 @@ load: build/spin-console-$(CHIP).bin
 	  { /opt/redpitaya/sbin/rmoverlay.sh; /opt/redpitaya/bin/fpgautil -b /root/spin-console.bin; \
 	    state=$$(cat /sys/class/fpga_manager/fpga0/state); echo "FPGA state: $$state"; \
 	    [ "$$state" = operating ]; }' < $<
+
+# Loading it first makes sure that the tests see this version, and that the FPGA answers. They
+# don't change any pins, but the board loses whatever ran on it before.
+test:
+	@test -n "$(HOST)" || { echo "usage: make test HOST=rp-xxxxxx.local [CHIP=z7020]"; \
+	  echo "(or \"make sim\" for the simulation)"; exit 1; }
+	$(MAKE) load
+	HOST="$(HOST)" VERSION="$(VERSION)" python3 -m pytest -p no:cacheprovider tests $(ARGS)
 
 # ---------------- checks without Vivado ----------------
 # Add ARGS=-s for the full simulator output. COCOTB_TEST_FILTER=stop runs only those with "stop"

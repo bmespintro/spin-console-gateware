@@ -1,0 +1,99 @@
+"""Tests of the gateware on a real board.
+
+The simulation already covers the details. These show that the build, the clock and the
+connection to the CPU work, which only the real FPGA can tell.
+
+All states here only use bits 15:8, the outputs without a pin. So the tests can run while an
+experiment is connected, because the pins stay low.
+"""
+
+import os
+import time
+
+SECOND = 125_000_000  # clock cycles
+
+
+def test_version(board):
+    """ID and VERSION belong to the bitstream that was just built."""
+    _, version, release = os.environ["VERSION"].split()
+    assert board.read("ID") == 0x5350_4300 | int(release)
+    assert board.read("VERSION") == int(version)
+
+
+def test_dna(board):
+    """The chip has a DNA, and reading it twice gives the same number."""
+    dna = board.read("DNA_HI") << 32 | board.read("DNA_LO")
+    print(f"DNA {dna:#x}")
+    assert 0 < dna < 2**57 - 1
+    assert board.read("DNA_HI") << 32 | board.read("DNA_LO") == dna
+
+
+def test_clock(board):
+    """T_NOW counts 125 million cycles per second, within 1 % because of the network."""
+    start, first = time.monotonic(), board.now()
+    time.sleep(2)
+    stop, last = time.monotonic(), board.now()
+    assert abs((last - first) / (stop - start) / SECOND - 1) < 0.01
+
+
+def test_leds(board):
+    """The CPU controls LEDs 3:0 but not the status LEDs."""
+    board.write("LED", 0x75)
+    assert board.read("LED") & 0x7F == 0x05  # without LED 7, because it blinks
+
+
+def test_unused_address(board):
+    """An address without a register reads 0 and doesn't freeze the CPU."""
+    assert board.read(0x7_FFFC) == 0
+
+
+def test_idle_state(board):
+    """The idle state reaches the outputs."""
+    board.write("IDLE_DIG", 0xA500)
+    assert board.read("OUT_STATE") == 0xA500
+
+
+def test_change_on_time(board):
+    """A change waits for its deadline, half a second ahead, and then plays."""
+    deadline = board.now() + SECOND // 2
+    board.queue(deadline, 0x3C00)
+    assert board.read("DIG_FIFO") == 1
+    assert board.read("OUT_STATE") == 0
+    assert board.now() < deadline, "the connection is too slow for this test"
+    board.wait_until(deadline)
+    assert board.read("OUT_STATE") == 0x3C00
+    assert board.read("DIG_FIFO") == 0
+
+
+def test_late_change(board):
+    """A change with a deadline in the past plays at once."""
+    board.queue(0, 0x3C00)
+    assert board.read("OUT_STATE") == 0x3C00
+
+
+def test_full_fifo(board):
+    """17 changes fit and play in order, the 18th is ignored."""
+    deadline = board.now() + SECOND
+    for i in range(18):
+        board.queue(deadline + i * SECOND // 10, (i + 1) << 8)
+    assert board.read("DIG_FIFO") == 17
+    assert board.now() < deadline, "the connection is too slow for this test"
+    states = [0]
+    end = time.monotonic() + 3.5
+    while time.monotonic() < end:
+        state = board.read("OUT_STATE")
+        if state != states[-1]:
+            states.append(state)
+    assert states == [i << 8 for i in range(18)]
+
+
+def test_stop(board):
+    """STOP drops all waiting changes and brings back the idle state."""
+    board.queue(0, 0x3C00)
+    for i in range(5):
+        board.queue(board.now() + 60 * SECOND + i, 0xFF00)
+    assert board.read("DIG_FIFO") == 5
+    assert board.read("OUT_STATE") == 0x3C00
+    board.write("CTRL", 1)
+    assert board.read("DIG_FIFO") == 0
+    assert board.read("OUT_STATE") == 0
