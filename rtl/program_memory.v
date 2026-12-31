@@ -29,8 +29,8 @@ module program_memory (
 
   // ---------------- Setup ----------------
 
-  // 2048*4*32-bit memory block.
-  (* ram_style = "block" *) reg [31:0] mem[0:(4<<11)-1];
+  // 2048*128-bit memory block.
+  (* ram_style = "block" *) reg [127:0] mem[0:2047];
 
   // where it maps onto the AXI bus
   localparam [18:0] PMEM_ADDR = 19'h2_0000;
@@ -41,11 +41,8 @@ module program_memory (
 
   // ---------------- Decoder instruction access ----------------
 
-  wire [127:0] pc_instr = {
-    mem[{rd_index, 2'd3}], mem[{rd_index, 2'd2}], mem[{rd_index, 2'd1}], mem[{rd_index, 2'd0}]
-  };
   always @(posedge clk) begin
-    instruction <= pc_instr;
+    instruction <= mem[rd_index];
   end
 
   // ---------------- R/W from CPU ----------------
@@ -59,9 +56,13 @@ module program_memory (
   //  - the decoder is not locking the memory
   wire wr_addr_valid = (wr_addr[18:15] == PMEM_ADDR[18:15]) && (wr_addr[1:0] == 2'b00);
   wire wr_allowed = wr_en && (wr_strb == 4'hF) && (!running) && wr_addr_valid;
-  wire [12:0] wr_index = wr_addr[14:2];
+
+  // Only one of the four words of the instruction is written, the others stay.
+  integer i;
   always @(posedge clk) begin
-    if (wr_allowed) mem[wr_index] <= wr_data;
+    for (i = 0; i < 4; i = i + 1) begin
+      if (wr_allowed && wr_addr[3:2] == i[1:0]) mem[wr_addr[14:4]][32*i+:32] <= wr_data;
+    end
   end
 
   // reads
