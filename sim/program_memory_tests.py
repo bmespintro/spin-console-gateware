@@ -132,6 +132,22 @@ async def running_writes_ignored(dut):
 
 
 @cocotb.test
+async def decoder_reads_whole_instructions(dut):
+    """While running, each pc gives its instruction one cycle later, with word 0 at the bottom."""
+    await start(dut)
+    program = {index: random.getrandbits(128) for index in (0, 1, 2, 1000, 2046, 2047)}
+    for index, instruction in program.items():
+        for word in range(4):
+            data = instruction >> 32 * word & 0xFFFF_FFFF
+            await write(dut, PMEM_ADDR + 16 * index + 4 * word, data)
+    dut.running.value = 1
+    for index, instruction in program.items():
+        dut.pc.value = index
+        await FallingEdge(dut.clk)
+        assert int(dut.instruction.value) == instruction
+
+
+@cocotb.test
 async def out_of_bounds_lower_ignored(dut):
     """No access below the mapped registers"""
     await start(dut)

@@ -8,6 +8,7 @@ experiment is connected, because the pins stay low.
 """
 
 import os
+import random
 import time
 
 SECOND = 125_000_000  # clock cycles
@@ -100,3 +101,13 @@ def test_stop(board):
     board.write("CTRL", 1)
     assert board.read("DIG_FIFO") == 0
     assert board.read("OUT_STATE") == 0
+
+
+def test_program_memory(board):
+    """Words in the program memory read back, including the first and the last one."""
+    offsets = [0x2_0000, 0x2_7FFC, *random.sample(range(0x2_0004, 0x2_7FFC, 4), 100)]
+    words = {offset: random.getrandbits(32) for offset in offsets}
+    for offset, word in words.items():
+        board.write(offset, word)
+    for offset, word in words.items():
+        assert board.read(offset) == word

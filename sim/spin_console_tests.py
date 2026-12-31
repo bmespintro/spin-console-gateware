@@ -20,6 +20,7 @@ DIG_T_LO = 0x1_100C
 DIG_T_HI = 0x1_1010
 DIG_STATE = 0x1_1014
 DIG_COMMIT = 0x1_1018
+PROGRAM = 0x2_0000
 
 # An AXI access without an answer would wait forever, so every test has a time limit.
 LIMIT = {"timeout_time": 100, "timeout_unit": "us"}
@@ -145,3 +146,15 @@ async def late_change_sets_the_error_flag(dut):
     await queue(dut, 0, 0x11)
     await ClockCycles(dut.aclk, 5, FallingEdge)  # it has to pass through the FIFO first
     assert await read(dut, ERRORS) == 0x01
+
+
+@cocotb.test(**LIMIT)
+async def program_memory_is_connected(dut):
+    """The CPU can write and read the program memory without disturbing the registers."""
+    await start(dut)
+    await write(dut, LED, 0x5)
+    for offset in (0x0, 0x4, 0x30, 0x7FFC):  # LED has offset 0x30 in its own block
+        await write(dut, PROGRAM + offset, 0xABCD_0000 + offset)
+    for offset in (0x0, 0x4, 0x30, 0x7FFC):
+        assert await read(dut, PROGRAM + offset) == 0xABCD_0000 + offset
+    assert await read(dut, LED) == 0x05

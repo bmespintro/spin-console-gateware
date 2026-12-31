@@ -16,8 +16,8 @@ MODULES = [
     "fifo",
     "digitalio",
     "digital_channel",
-    "spin_console",
     "program_memory",
+    "spin_console",
 ]
 
 # Verilog parameters for the modules that need other values than the defaults

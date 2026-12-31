@@ -47,7 +47,8 @@ class Board:
         )
 
     def write(self, name, value):
-        self.ssh.stdin.write(f"{REGISTERS[name]} {value}\n")
+        """Write a register by its name, or by its offset from 0x4000_0000."""
+        self.ssh.stdin.write(f"{REGISTERS.get(name, name)} {value}\n")
 
     def read(self, name, timeout=5):
         """Read a register by its name, or by its offset from 0x4000_0000."""
