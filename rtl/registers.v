@@ -85,7 +85,8 @@ module registers #(
   reg [7:0] errors;
   reg clear_errors;
   always @(posedge clk) begin
-    errors <= (clear_errors ? 8'd0 : errors) | {refused, 6'd0, dig_late};
+    if (rst) errors <= 8'd0;
+    else errors <= (clear_errors ? 8'd0 : errors) | {refused, 6'd0, dig_late};
   end
 
   // ---------------- writes ----------------
