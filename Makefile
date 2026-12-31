@@ -139,6 +139,8 @@ sim:
 lint:
 	iverilog -g2005 -Wall -t null -s spin_console $(RTL) $(MODELS)
 	verilator --lint-only -Wall --top-module spin_console $(RTL) $(MODELS)
+	# Check that the block RAM really is block RAM
+	yosys -q -p "read_verilog $(RTL); synth_xilinx -family xc7 -top spin_console -run begin:map_ffram"
 	python3 scripts/check_registers.py
 
 # ---------------- block diagram ----------------

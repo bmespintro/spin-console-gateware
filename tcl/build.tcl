@@ -16,17 +16,23 @@ launch_runs impl_1 -to_step write_bitstream -jobs 4
 wait_on_run impl_1
 
 # Each run has its own log, so collect the critical warnings before anything else fails
+set infeasible {}
 set criticals {}
 foreach log [glob -nocomplain $sc_dir/spin_console.runs/*/runme.log] {
   set file [open $log]
   foreach line [split [read $file] "\n"] {
     if {[string match "CRITICAL WARNING*" $line]} { lappend criticals $line }
+	# Vivado only warns if a memory with ram_style = "block" doesn't fit into a block RAM
+    if {[string match "*Infeasible attribute ram_style*" $line]} { lappend infeasible $line }
   }
   close $file
 }
 puts "\nCritical warnings: [llength $criticals]"
 foreach line $criticals { puts "  $line" }
 
+if {[llength $infeasible]} {
+  error "a memory with ram_style = \"block\" is not a block RAM:\n[join $infeasible \n]"
+}
 if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} {
   error "the build failed, see the logs in $sc_dir/spin_console.runs"
 }

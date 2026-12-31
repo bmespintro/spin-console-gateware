@@ -16,6 +16,7 @@ Software controls the gateware through 32-bit registers, which the board's CPU s
 | `0x4000_0000` | 64 KB | [housekeeping](#housekeeping): identification and LEDs |
 | `0x4001_0000` | 4 KB | [sequencer](#sequencer): time and digital outputs |
 | `0x4001_1000` | 4 KB | [digital output](#digital-output): timed changes |
+| `0x4002_0000` | 32 KB | [program memory](#program-memory): sequencer instructios |
 
 ## Housekeeping
 
@@ -106,6 +107,12 @@ Send one state and deadline into the digital synth FIFO. Used for debugging, wil
 | `0x4001_1018` | [DIG_COMMIT](#digital-output) | W | – | bit 0: 1 queues the change |
 
 To queue a change, wait until `DIG_READY` is 1, write the deadline and the state, then write 1 to `DIG_COMMIT`. Up to 17 changes can wait, and they play in the order in which they were queued. The pins change 2 cycles after `T_NOW` reaches the deadline, or right away if it has already passed. They keep the new state until the next change or a stop, which also drops all waiting changes. A commit is ignored while `DIG_READY` is 0.
+
+## Program memory
+
+This range holds the program memory. A total of 8192 words are exposed. Each instruction is 4 words (128 bits).
+
+Only accessible while the sequence decoder is not running. Sinkholes writes and all reads are 0 if it is.
 
 ## Example
 

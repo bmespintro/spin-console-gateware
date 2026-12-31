@@ -10,7 +10,15 @@ SOURCES = sorted(ROOT.glob("rtl/*.v")) + sorted(ROOT.glob("sim/models/*.v"))
 
 # The small modules come before those that contain them. So if several fail, look at the first.
 # For a new module, add its name here and write its tests in <module>_tests.py.
-MODULES = ["device_dna", "registers", "fifo", "digitalio", "digital_channel", "spin_console"]
+MODULES = [
+    "device_dna",
+    "registers",
+    "fifo",
+    "digitalio",
+    "digital_channel",
+    "spin_console",
+    "program_memory",
+]
 
 # Verilog parameters for the modules that need other values than the defaults
 PARAMETERS = {

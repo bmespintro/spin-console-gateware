@@ -138,6 +138,12 @@ module spin_console #(
 
   assign dio_o = dig_phys;
 
+  // Make sure the register handler and the program memory don't fight over
+  // the readout wire. Since they both return 0 for invalid addresses and
+  // their address spaces don't overlab, OR-ing them is enough.
+  wire [31:0] rd_register, rd_memory;
+  assign rd_data = rd_register | rd_memory;
+
   // tie the config wires into the register handler
   registers #(
     .GATEWARE_VERSION(GATEWARE_VERSION),
@@ -151,7 +157,7 @@ module spin_console #(
     .wr_strb(wr_strb),
     .rd_en(rd_en),
     .rd_addr(rd_addr),
-    .rd_data(rd_data),
+    .rd_data(rd_register),
     .dna(dna),
     .led_status(led_status),
     .led_user(led_user),
@@ -165,5 +171,21 @@ module spin_console #(
     .dig_stop(dig_stop),
     .dig_commit(dig_commit),
     .dig_late(dig_late)
+  );
+
+  wire [127:0] instr;
+  wire unused = &{1'b0, instr};
+
+  program_memory program_memory (
+    .clk        (aclk),
+    .wr_en      (wr_en),
+    .wr_addr    (wr_addr),
+    .wr_data    (wr_data),
+    .wr_strb    (wr_strb),
+    .rd_addr    (rd_addr),
+    .rd_data    (rd_memory),
+    .running    (1'b0),       // Never running for now
+    .pc         (11'd0),
+    .instruction(instr)
   );
 endmodule
