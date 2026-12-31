@@ -14,15 +14,25 @@ You need Vivado 2025.1 (the free edition is enough), GNU make, git and Python 3.
 ```bash
 make                                    # both bitstreams, into build/
 make z7010                              # only one of them
-make load HOST=rp-xxxxxx.local          # load it onto a board (CHIP=z7020 for the Gen 2)
+make load HOST=rp-xxxxxx.local          # load it onto a board (CHIP=z7020 for the PRO Z7020 Gen 2)
 make test HOST=rp-xxxxxx.local          # the same, and then test it there
+make test                               # test all of your boards
 make sim lint                           # checks without Vivado (Icarus Verilog, cocotb, Verilator)
 ```
 
 The build stops with an error if the timing is not met. The reports are in `build/z7010/` and `build/z7020/`. Read the list of critical warnings that it prints near the end, there should be none.
 
+### Your boards
+`make load` and `make test` without `HOST` use all boards that are listed in `local.mk`, a file for your own settings, which git ignores. Each entry is a host name and a chip:
+
+```make
+BOARDS = rp-xxxxxx.local:z7010 rp-yyyyyy.local:z7020
+```
+
+If one board fails or is switched off, the others still get their turn. For a board in this list, `HOST` alone is enough, because its chip is known.
+
 ### Building on another machine
-Vivado can run on a different machine than the one you edit on, such as a VM or a lab PC. That machine needs an SSH server, Vivado, GNU make, Python 3 and rsync, but not this repository. Create a file called `local.mk` here, which git ignores:
+Vivado can run on a different machine than the one you edit on, such as a VM or a lab PC. That machine needs an SSH server, Vivado, GNU make, Python 3 and rsync, but not this repository. Add this to `local.mk` here:
 
 ```make
 BUILD_HOST = user@build-machine

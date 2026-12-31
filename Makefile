@@ -3,8 +3,9 @@
 #   make                    build the bitstreams for both boards (needs Vivado 2025.1)
 #   make z7010              build only one of them (z7010 or z7020)
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
-#   make load HOST=...      build if needed, then load it onto a board over SSH
-#   make test HOST=...      load it onto a board, then test it there (needs pytest)
+#   make load               build if needed, then load it onto the boards over SSH
+#   make test               load it onto the boards, then test it there (needs pytest)
+#                           (with HOST=rp-xxxxxx.local, only this board)
 #   make sync               copy the sources to BUILD_HOST, see "building on another machine"
 #   make sim                test the Verilog in a simulation (needs Icarus Verilog, cocotb, pytest)
 #   make lint               check the Verilog (needs Icarus, Verilator) and docs/registers.md
@@ -15,10 +16,12 @@
 # Settings for this computer go into local.mk, which git ignores, for example:
 #   BUILD_HOST = user@build-machine
 #   VIVADO     = ~/Xilinx/2025.1/Vivado/bin/vivado
+#   BOARDS     = rp-xxxxxx.local:z7010 rp-yyyyyy.local:z7020
 -include local.mk
 
 VIVADO ?= vivado
-CHIP   ?= z7010
+# If the board in HOST is in BOARDS, its chip is known
+CHIP   ?= $(or $(patsubst $(HOST):%,%,$(filter $(HOST):%,$(BOARDS))),z7010)
 
 CHIPS      := z7010 z7020
 PART_z7010 := xc7z010clg400-1
@@ -93,24 +96,37 @@ project:
 	  -source $(abspath tcl/create_project.tcl) -tclargs $(PART_$(CHIP)) $(abspath $(GUI)/project) \
 	  $(wordlist 2,3,$(shell python3 scripts/version.py --dev)))
 
-# ---------------- board ----------------
+# ---------------- boards ----------------
+# HOST selects one board, otherwise all BOARDS get their turn. Every bitstream is built before
+# the first one is loaded. After that, a board that fails doesn't stop the others (-k).
+SELECTED   := $(if $(HOST),$(HOST):$(CHIP),$(BOARDS))
+ifneq ($(filter-out $(addprefix %:,$(CHIPS)),$(SELECTED)),)
+$(error BOARDS needs entries like rp-xxxxxx.local:z7010, but one is "$(filter-out $(addprefix %:,$(CHIPS)),$(SELECTED))")
+endif
+HOSTS      := $(foreach board,$(SELECTED),$(firstword $(subst :, ,$(board))))
+chip_of     = $(lastword $(subst :, ,$(filter $1:%,$(SELECTED))))
+BITSTREAMS := $(foreach host,$(HOSTS),build/spin-console-$(call chip_of,$(host)).bin)
+
+# (a line that starts with "load" and a space would be a command to make itself)
+test load: $(BITSTREAMS)
+	@test -n "$(HOSTS)" || { echo "$@: no board. Use HOST=rp-xxxxxx.local [CHIP=z7020], or list"; \
+	  echo "your BOARDS in local.mk, see the top of the Makefile"; exit 1; }
+	@$(MAKE) --no-print-directory -k $(HOSTS:%=$@-%)
+
 # One SSH connection does everything: store the file, detach the stock image's Linux drivers
 # from the FPGA, load the file and check the result, because fpgautil reports success even
 # if it fails. Close the Red Pitaya web apps first.
-load: build/spin-console-$(CHIP).bin
-	@test -n "$(HOST)" || { echo "usage: make load HOST=rp-xxxxxx.local [CHIP=z7020]"; exit 1; }
-	ssh root@$(HOST) 'cat > /root/spin-console.bin && \
+$(HOSTS:%=load-%): load-%: $(BITSTREAMS)
+	@echo "==== $*: loading the $(call chip_of,$*) bitstream"
+	@ssh -o ConnectTimeout=10 root@$* 'cat > /root/spin-console.bin && \
 	  { /opt/redpitaya/sbin/rmoverlay.sh; /opt/redpitaya/bin/fpgautil -b /root/spin-console.bin; \
 	    state=$$(cat /sys/class/fpga_manager/fpga0/state); echo "FPGA state: $$state"; \
-	    [ "$$state" = operating ]; }' < $<
+	    [ "$$state" = operating ]; }' < build/spin-console-$(call chip_of,$*).bin
 
 # Loading it first makes sure that the tests see this version, and that the FPGA answers. They
 # don't change any pins, but the board loses whatever ran on it before.
-test:
-	@test -n "$(HOST)" || { echo "usage: make test HOST=rp-xxxxxx.local [CHIP=z7020]"; \
-	  echo "(or \"make sim\" for the simulation)"; exit 1; }
-	$(MAKE) load
-	HOST="$(HOST)" VERSION="$(VERSION)" python3 -m pytest -p no:cacheprovider tests $(ARGS)
+$(HOSTS:%=test-%): test-%: load-%
+	@HOST="$*" VERSION="$(VERSION)" python3 -m pytest -p no:cacheprovider tests $(ARGS)
 
 # ---------------- checks without Vivado ----------------
 # Add ARGS=-s for the full simulator output. COCOTB_TEST_FILTER=stop runs only those with "stop"

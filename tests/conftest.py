@@ -1,8 +1,8 @@
 """Connects the tests in this folder to a board.
 
 The tests run on the PC and use the registers through a small Python script on the board, over
-SSH. "make test HOST=rp-xxxxxx.local" loads the gateware first. That matters, because reading an
-address that the FPGA doesn't answer freezes the board.
+SSH. "make test" loads the gateware first. That matters, because reading an address that the
+FPGA doesn't answer freezes the board.
 """
 
 import os
@@ -106,6 +106,7 @@ def pytest_terminal_summary(terminalreporter):
     """List all tests with their descriptions, like in the simulation."""
     out = terminalreporter
     out.write_line("")
+    out.write_line(os.environ["HOST"], bold=True)
     for report in out.getreports("passed") + out.getreports("failed"):
         if report.passed:
             out.write("  PASS", green=True)
