@@ -75,9 +75,9 @@ v0.94 has more registers than this gateware. To avoid confusion, their offsets s
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
-| `0x4001_0004` | [CTRL](#sequencer) | W | 0 | control register, bits 0 (start), 1 (stop), 3 (clear errors) |
+| `0x4001_0004` | [CTRL](#sequencer) | W | 0 | control register, bits 0 (start), 1 (stop), 3 (clear errors)|
 | `0x4001_000C` | [STATUS](#sequencer) | R | 0 | status flags, bits 0 (running), 1 (decoding), and 3 (any error) |
-| `0x4001_0010` | [ERRORS](#sequencer) | R | 0 | error flags, bits 7 (FIFO refused) and 0 (late) |
+| `0x4001_0010` | [ERRORS](#sequencer) | R | 0 | error flags, bits 0 (late), 4 (unknown opcode) and 7 (FIFO refused) |
 | `0x4001_0014` | [PC](#sequencer) | R | 0 | program counter of the decoder, bits 10:0 |
 | `0x4001_0020` | [T_NOW_LO](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 31:0 |
 | `0x4001_0024` | [T_NOW_HI](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 47:32 |
