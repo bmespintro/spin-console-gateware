@@ -5,6 +5,8 @@
 //
 // Instruction format:
 //  - bits 127:120: opcode (1 byte)
+//  - bits 119:116: reserved
+//  - bits 115:112: workspace register number (R0-15, R0 is always 0)
 //  - bits 119:96:  arguments, depends on the opcode
 //  - bits 95:64:   time delta in cycles (usually duration of pulse)
 //
@@ -50,38 +52,55 @@ module decoder #(
 
   // states
   localparam [2:0] ST_IDLE       = 3'h0,
-				   ST_READ       = 3'h1,
-				   ST_DECODE    = 3'h2,
-				   ST_SEND_DIG  = 3'h3,
-	               ST_SEND_END = 3'h4,
-			       ST_FETCH    = 3'h5;
+			       ST_FETCH      = 3'h1,
+				   ST_READ      = 3'h2,
+				   ST_DECODE    = 3'h3,
+				   ST_SEND_DIG = 3'h4,
+	               ST_SEND_END = 3'h5,
+			       ST_DJNZ     = 3'h6;
+
   // opcodes
-  localparam [7:0] OP_WAIT = 8'h00, OP_DIG = 8'h01, OP_GOTO = 8'hFE, OP_END = 8'hFF;
+  localparam [7:0] OP_WAIT   = 8'h00, 
+	               OP_DIG    = 8'h01, 
+	               OP_SET   = 8'h20, 
+	               OP_DJNZ  = 8'h23, 
+	               OP_GOTO = 8'hFE, 
+	               OP_END  = 8'hFF;
 
 
   // ---------------- wiring ----------------
 
+  // loop iterator
+  integer i;
+
   // local state variables
-  reg [  2:0] state;
-  reg [ 15:0] dig_state;
+  reg [2:0] state;
+  reg [15:0] dig_state;
 
   // cursor
-  (* use_dsp = "yes" *)reg [ 47:0] cursor;
+  (* use_dsp = "yes" *) reg [47:0] cursor;
+
+  // workspace registers
+  reg [31:0] regs[0:15];
+
+  // DJNZ counter
+  reg [31:0] djnz_counter;
 
   // pipelined instructions, prefetched by pc
   reg [127:0] instr_q;
   always @(posedge clk) instr_q <= instr;
   // partially decoded instruction
-  wire [7:0] opcode = instr_q[127:120];
-  wire [47:0] delta = {16'b0, instr_q[95:64]};
+  wire [ 7:0] opcode = instr_q[127:120];  // opcode
+  wire [ 3:0] rs = instr_q[115:112];  // register selector
+  wire [47:0] delta = {16'b0, instr_q[95:64]};  // time delta
 
-  // combine the time jump into a single expression so it can be evaluated
-  // outside the state machine and improve timing
-  wire idle = state == ST_IDLE;
+  // Combine the time jump into a single expression so it can be evaluated
+  // outside the state machine and improve timing.
+  wire        idle = state == ST_IDLE;
   wire [47:0] next_cursor = (idle ? t_now : cursor) + (idle ? T_LEAD : delta);
 
   // unused instruction bits
-  wire unused = &{1'b0, instr[119:96], instr[63:32], instr_q[119:96], instr_q[63:32]};
+  wire        unused = &{1'b0, instr_q[119:116], instr_q[111:96], instr_q[63:32]};
 
   // running indicator towards program memory
   assign running      = state != ST_IDLE;
@@ -97,6 +116,7 @@ module decoder #(
     dig_new = (old_state & ~mask) | (new_state & mask);
   endfunction
 
+  // ---------------- state machine ----------------
 
   // main state machine loop
   always @(posedge clk) begin
@@ -107,6 +127,7 @@ module decoder #(
       case (state)
         ST_IDLE: begin
           if (start) begin
+            for (i = 0; i < 16; i = i + 1) regs[i] <= 32'd0;  // zero out registers
             dig_state <= dig_idle;  // save digital state at start
             pc        <= 11'b0;  // reset program counter
             cursor    <= next_cursor;  // set up delayed cursor
@@ -154,6 +175,19 @@ module decoder #(
               state <= ST_SEND_DIG;
             end
 
+            OP_SET: begin
+              // set the selected register to the given value, unless it's R0
+              regs[rs] <= (rs == 4'd0) ? 32'd0 : instr_q[31:0];
+              // Doesn't modufiy the program counter, so we can just go on
+              // to the READ state to latch the next instruction.
+              state <= ST_READ;
+            end
+
+            OP_DJNZ: begin
+              djnz_counter <= regs[rs];
+              state        <= ST_DJNZ;
+            end
+
             OP_GOTO: begin
               pc    <= instr_q[10:0];
               state <= ST_FETCH;
@@ -199,6 +233,22 @@ module decoder #(
           if (dig_tx_ready) state <= ST_IDLE;
           // Note: once the analog synth is impelmented, this should spin
           // until all synths have a free slot.
+        end
+
+        ST_DJNZ: begin
+          if (djnz_counter == 32'd0) begin
+            // If the register is 0, prefetch the next instruction and go
+            // straight to decode, as the previous prefetch has just been
+            // latched into instr_q.
+            pc    <= pc + 1'b1;
+            state <= ST_DECODE;
+          end else begin
+            // If it's not zero, decrement it, queue up a new program counter,
+            // then proceed to the FETCH state so it has time to go through.
+            regs[rs] <= djnz_counter - 32'd1;
+            pc       <= instr_q[10:0];
+            state    <= ST_FETCH;
+          end
         end
 
         default: begin
