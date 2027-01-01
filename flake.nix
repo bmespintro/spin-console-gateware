@@ -23,6 +23,11 @@
             disabledTests = old.disabledTests ++ ["test_ipython_support_interactive"];
           }))
           ps.pytest
+
+          # Docs
+          ps.sphinx
+          ps.myst-parser
+          ps.furo
         ]))
       ];
     };
