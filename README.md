@@ -17,10 +17,22 @@ make z7010                              # only one of them
 make load HOST=rp-xxxxxx.local          # load it onto a board (CHIP=z7020 for the PRO Z7020 Gen 2)
 make test HOST=rp-xxxxxx.local          # the same, and then test it there
 make test                               # test all of your boards
+make report                             # show the summary of the last builds again
 make sim lint                           # checks without Vivado (Icarus Verilog, cocotb, Verilator)
 ```
 
-The build stops with an error if the timing is not met. The reports are in `build/z7010/` and `build/z7020/`. Read the list of critical warnings that it prints near the end, there should be none.
+At the end, `make` shows a summary for each chip:
+
+```
+z7010   Fri Jan 1 12:45:57 2027
+  Timing             met, 0.902 ns of slack
+  LUTs                 987/17600 used (5.6%)
+  Block RAM              8/60    used (13.3%)
+  DSPs                   0/80    used (0.0%)
+  Critical warnings  0
+```
+
+The build stops with an error if the timing is not met. There should be no critical warnings. If there are any, `build/z7010/vivado.log` (or `z7020`) has a list of them near the end. Vivado's full reports are in the same folder.
 
 ### Your boards
 `make load` and `make test` without `HOST` use all boards that are listed in `local.mk`, a file for your own settings, which git ignores. Each entry is a host name and a chip:
@@ -68,6 +80,7 @@ For the GUI, run `make sync` here and `make project` in that folder on the other
 | `tcl/create_project.tcl`, `tcl/build.tcl` | generate the project, build the bitstream |
 | `tcl/layout.tcl`, `scripts/layout.html` | show the finished design on the chip |
 | `scripts/diagram.py`, `scripts/diagram.html` | draw the block diagram |
+| `scripts/report.py` | shows the summary after a build |
 | `scripts/version.py` | version number from the git tags |
 | `scripts/check_registers.py` | compares the register map with the Verilog |
 | `docs/` | documentation |

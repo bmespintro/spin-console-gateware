@@ -2,6 +2,7 @@
 #
 #   make                    build the bitstreams for both boards (needs Vivado 2025.1)
 #   make z7010              build only one of them (z7010 or z7020)
+#   make report             show the timing and utilization of the last builds again
 #   make project            open the project in the Vivado GUI (CHIP=z7020 for the other board)
 #   make load               build if needed, then load it onto the boards over SSH
 #   make test               load it onto the boards, then test it there (needs pytest)
@@ -37,20 +38,27 @@ ifeq ($(VERSION),)
 $(error scripts/version.py failed)
 endif
 
-.PHONY: all $(CHIPS) sync project load test sim lint diagram docs clean FORCE
+.PHONY: all $(CHIPS) report sync project load test sim lint diagram docs clean FORCE
 
-all: $(CHIPS)
+# The summary comes last, after both builds
+all: $(CHIPS:%=build/spin-console-%.bin)
+	@python3 scripts/report.py $(CHIPS)
 $(CHIPS): %: build/spin-console-%.bin
+	@python3 scripts/report.py $@
+report:
+	@python3 scripts/report.py $(CHIPS)
 
 # ---------------- bitstreams ----------------
 # build/z7010/ gets the Vivado project, the log, the timing and utilization reports, and
 # layout.html, a page that shows the finished design on the chip
 build/spin-console-%.bin: $(SOURCES) build/version
 	@mkdir -p build/$*
+	@rm -f build/$*/*.rpt  # if the build fails, old reports would be misleading
 ifeq ($(BUILD_HOST),)
 	$(VIVADO) -mode batch -notrace -log build/$*/vivado.log -journal build/$*/vivado.jou \
 	  -source tcl/build.tcl \
-	  -tclargs $(PART_$*) $(abspath build/$*/project) $(wordlist 2,3,$(VERSION)) $(abspath $@)
+	  -tclargs $(PART_$*) $(abspath build/$*/project) $(wordlist 2,3,$(VERSION)) $(abspath $@) \
+	  || { python3 scripts/report.py $*; exit 1; }
 else
 	$(SYNC)
 	ssh -t $(BUILD_HOST) 'make -C $(BUILD_DIR) $@ VIVADO="$(VIVADO)" VERSION="$(VERSION)"'; \
