@@ -246,7 +246,7 @@ async def repeats_have_no_gap(dut):
     """A block that DJNZ repeats has the same length every time, down to the cycle."""
     await start(dut)
     block = [(DIG, 4, 1, 1), (DIG, 3, 1, 0), (DJNZ, 3, 0, 1, 1)]
-    await load(dut, [(SET, 0, 0, 100, 1), *block, (END, 5, 0, 0)])
+    await load(dut, [(SET, 0, 0, 99, 1), *block, (END, 5, 0, 0)])  # 99 jumps, 100 times
     await write(dut, CTRL, START)
     lengths = [cycles for _, cycles in await record(dut, 2500)]
     assert lengths[1:-1] == [3] + 99 * [7, 3]  # without the idle states around it

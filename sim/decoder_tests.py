@@ -216,10 +216,10 @@ def expected_changes(program):
             state = state & ~mask | value & mask
             changes.append((time, state))
         elif opcode == SET:
-            registers[register] = argument
+            registers[register] = argument if register else 0
         elif opcode == DJNZ:
-            registers[register] -= 1
             if registers[register] != 0:
+                registers[register] -= 1
                 pc = argument
         elif opcode == END:
             return [*changes, (time, IDLE)]
@@ -236,9 +236,9 @@ async def compare(dut, program, readiness=1.0):
 
 
 @cocotb.test
-@cocotb.parametrize(count=[1, 2, 3, 100])
+@cocotb.parametrize(count=[0, 1, 2, 100])
 async def djnz_repeats_a_block(dut, count):
-    """The block plays count times, and a jump adds no time apart from its own delta."""
+    """DJNZ jumps count times, so the block plays once more. A jump adds only its own delta."""
     block = [dig(5, 1, 1), dig(10, 1, 0), djnz(1, 1, delta=7)]
     await compare(dut, [set_register(1, count), *block, end(3)])
 
@@ -264,7 +264,7 @@ async def random_loops(dut, seed):
             kind = rng.random()
             if depth and kind < 0.4:
                 register = 4 * depth - rng.randint(1, 3)  # each depth has its own registers
-                program.append(set_register(register, rng.randint(1, 4), rng.choice([0, 3])))
+                program.append(set_register(register, rng.randint(0, 3), rng.choice([0, 3])))
                 top = len(program)
                 block(depth - 1)
                 program.append(djnz(register, top, rng.choice([0, 1, 20])))
@@ -279,22 +279,29 @@ async def random_loops(dut, seed):
 
 
 @cocotb.test
+async def djnz_stops_at_zero(dut):
+    """A finished counter stays 0, so another DJNZ doesn't jump with it."""
+    program = [set_register(3, 2), dig(1, 0xFFFF, 1), djnz(3, 1), djnz(3, 1), djnz(3, 1), end()]
+    await compare(dut, program)
+
+
+@cocotb.test
 async def start_clears_the_registers(dut):
     """A count that the program before left behind is gone after START."""
-    program = [set_register(2, 1), end()]
+    program = [set_register(2, 5), end()]
     await start(dut, program)
     await press_start(dut)
     await receive(dut, 30)
-    # DJNZ jumps if R2 is 0, because it wraps around, but not if it is still 1
+    # DJNZ would jump to the DIG if R2 were still 5
     program[:] = [djnz(2, 2), end(), dig(0, 0xFFFF, 0x1234), end()]
     begin = await press_start(dut)
-    assert await receive(dut, 30) == [(begin, 0x1234), (begin, IDLE)]
+    assert await receive(dut, 30) == [(begin, IDLE)]
 
 
 @cocotb.test
 async def r0_is_always_zero(dut):
-    """SET doesn't change R0."""
-    program = [set_register(0, 1), djnz(0, 3), end(), dig(0, 0xFFFF, 0x1234), end()]
+    """SET doesn't change R0, so DJNZ never jumps with it."""
+    program = [set_register(0, 5), djnz(0, 3), end(), dig(0, 0xFFFF, 0x1234), end()]
     await start(dut, program)
     begin = await press_start(dut)
-    assert await receive(dut, 30) == [(begin, 0x1234), (begin, IDLE)]
+    assert await receive(dut, 30) == [(begin, IDLE)]
