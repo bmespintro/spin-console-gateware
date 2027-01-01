@@ -27,7 +27,7 @@ PROGRAM = 0x2_0000
 START, STOP = 0b01, 0b10
 
 # opcodes, not final
-DIG, GOTO, END = 0x01, 0xFE, 0xFF
+DIG, SET, DJNZ, GOTO, END = 0x01, 0x20, 0x23, 0xFE, 0xFF
 
 # An AXI access without an answer would wait forever, so every test has a time limit.
 LIMIT = {"timeout_time": 100, "timeout_unit": "us"}
@@ -86,9 +86,10 @@ async def queue(dut, deadline, state):
 
 
 async def load(dut, program):
-    """Write instructions, given as (opcode, delta, mask, value)."""
-    for i, (opcode, delta, mask, value) in enumerate(program):
-        for j, word in enumerate((mask << 16 | value, 0, delta, opcode << 24)):
+    """Write instructions: (opcode, delta, mask, value), plus the register if it has one."""
+    for i, (opcode, delta, mask, value, *register) in enumerate(program):
+        top = opcode << 24 | sum(register) << 16
+        for j, word in enumerate((mask << 16 | value, 0, delta, top)):
             await write(dut, PROGRAM + 16 * i + 4 * j, word)
 
 
@@ -238,3 +239,15 @@ async def unknown_opcode_switches_off(dut):
     await write(dut, CTRL, START)
     assert await record(dut, 1500) == [[0, 1500]]
     assert await read(dut, ERRORS) == 0x10
+
+
+@cocotb.test(**LIMIT)
+async def repeats_have_no_gap(dut):
+    """A block that DJNZ repeats has the same length every time, down to the cycle."""
+    await start(dut)
+    block = [(DIG, 4, 1, 1), (DIG, 3, 1, 0), (DJNZ, 3, 0, 1, 1)]
+    await load(dut, [(SET, 0, 0, 100, 1), *block, (END, 5, 0, 0)])
+    await write(dut, CTRL, START)
+    lengths = [cycles for _, cycles in await record(dut, 2500)]
+    assert lengths[1:-1] == [3] + 99 * [7, 3]  # without the idle states around it
+    assert await read(dut, ERRORS) == 0

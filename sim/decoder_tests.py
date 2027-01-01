@@ -11,7 +11,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 
 # Opcodes. They are not final, so everything else uses these names.
-WAIT, DIG, GOTO, END = 0x00, 0x01, 0xFE, 0xFF
+WAIT, DIG, SET, DJNZ, GOTO, END = 0x00, 0x01, 0x20, 0x23, 0xFE, 0xFF
 UNKNOWN = 0x77
 
 LEAD = 1024  # T_LEAD
@@ -28,6 +28,14 @@ def dig(delta, mask, value):
 
 def goto(target, delta=0):
     return GOTO << 120 | delta << 64 | target
+
+
+def set_register(register, value, delta=0):
+    return SET << 120 | register << 112 | delta << 64 | value
+
+
+def djnz(register, target, delta=0):
+    return DJNZ << 120 | register << 112 | delta << 64 | target
 
 
 def end(delta=0):
@@ -192,3 +200,101 @@ async def second_start_changes_nothing(dut):
     await press_start(dut)
     changes = await receiver
     assert changes == [(begin + 5 + 5 * i, i) for i in range(20)] + [(begin + 105, IDLE)]
+
+
+def expected_changes(program):
+    """A model of the decoder: returns (time after the start, state) for every change."""
+    registers, pc, time, state, changes = [0] * 16, 0, 0, IDLE, []
+    while True:
+        instruction = program[pc]
+        opcode, register = instruction >> 120, instruction >> 112 & 0xF
+        argument = instruction & 0xFFFF_FFFF
+        time += instruction >> 64 & 0xFFFF_FFFF
+        pc += 1
+        if opcode == DIG:
+            mask, value = argument >> 16, argument & 0xFFFF
+            state = state & ~mask | value & mask
+            changes.append((time, state))
+        elif opcode == SET:
+            registers[register] = argument
+        elif opcode == DJNZ:
+            registers[register] -= 1
+            if registers[register] != 0:
+                pc = argument
+        elif opcode == END:
+            return [*changes, (time, IDLE)]
+
+
+async def compare(dut, program, readiness=1.0):
+    """Run a program to its end and compare the changes with the model."""
+    await start(dut, program)
+    expected = expected_changes(program)
+    begin = await press_start(dut)
+    changes = await receive(dut, int((12 * len(expected) + 5000) / readiness), readiness)
+    assert [(time - begin, state) for time, state in changes] == expected
+    assert dut.running.value == 0
+
+
+@cocotb.test
+@cocotb.parametrize(count=[1, 2, 3, 100])
+async def djnz_repeats_a_block(dut, count):
+    """The block plays count times, and a jump adds no time apart from its own delta."""
+    block = [dig(5, 1, 1), dig(10, 1, 0), djnz(1, 1, delta=7)]
+    await compare(dut, [set_register(1, count), *block, end(3)])
+
+
+@cocotb.test
+async def every_register_can_count(dut):
+    """R1 to R15 hold different counts at the same time."""
+    program = [set_register(r, r) for r in range(1, 16)]
+    for r in range(1, 16):
+        program += [dig(1, 0xFF, r), djnz(r, len(program), delta=r)]
+    await compare(dut, [*program, end()])
+
+
+@cocotb.test
+@cocotb.parametrize(seed=range(20))
+async def random_loops(dut, seed):
+    """Random programs with up to four loops inside each other."""
+    rng = random.Random(seed)
+    program = []
+
+    def block(depth):
+        for _ in range(rng.randint(1, 4)):
+            kind = rng.random()
+            if depth and kind < 0.4:
+                register = 4 * depth - rng.randint(1, 3)  # each depth has its own registers
+                program.append(set_register(register, rng.randint(1, 4), rng.choice([0, 3])))
+                top = len(program)
+                block(depth - 1)
+                program.append(djnz(register, top, rng.choice([0, 1, 20])))
+            elif kind < 0.5:
+                program.append(wait(rng.randint(0, 50)))
+            else:
+                mask, value = rng.getrandbits(16), rng.getrandbits(16)
+                program.append(dig(rng.randint(0, 30), mask, value))
+
+    block(4)
+    await compare(dut, [*program, end(5)], rng.choice([1.0, 0.3]))
+
+
+@cocotb.test
+async def start_clears_the_registers(dut):
+    """A count that the program before left behind is gone after START."""
+    program = [set_register(2, 1), end()]
+    await start(dut, program)
+    await press_start(dut)
+    await receive(dut, 30)
+    # DJNZ jumps if R2 is 0, because it wraps around, but not if it is still 1
+    program[:] = [djnz(2, 2), end(), dig(0, 0xFFFF, 0x1234), end()]
+    begin = await press_start(dut)
+    assert await receive(dut, 30) == [(begin, 0x1234), (begin, IDLE)]
+
+
+@cocotb.test
+async def r0_is_always_zero(dut):
+    """SET doesn't change R0."""
+    program = [set_register(0, 1), djnz(0, 3), end(), dig(0, 0xFFFF, 0x1234), end()]
+    await start(dut, program)
+    begin = await press_start(dut)
+    assert await receive(dut, 30) == [(begin, 0x1234), (begin, IDLE)]

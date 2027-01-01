@@ -17,7 +17,7 @@ SECOND = 125_000_000  # clock cycles
 START, STOP = 0b01, 0b10
 
 # opcodes, not final
-DIG, GOTO, END = 0x01, 0xFE, 0xFF
+DIG, SET, DJNZ, GOTO, END = 0x01, 0x20, 0x23, 0xFE, 0xFF
 
 
 def test_version(board):
@@ -132,6 +132,18 @@ def test_endless_program(board):
     assert board.read("STATUS") == 0b0011  # decoding and running
     board.write("CTRL", STOP)
     assert board.watch(1) == [0]
+    assert board.read("STATUS") == 0
+    assert board.read("ERRORS") == 0
+
+
+def test_loops(board):
+    """DJNZ plays a loop inside a loop the right number of times."""
+    step = SECOND // 10
+    inner = [(DIG, step, 0xFF00, 0x0200), (DIG, step, 0xFF00, 0x0300), (DJNZ, 0, 0, 3, 15)]
+    program = [(SET, 0, 0, 3, 1), (DIG, step, 0xFF00, 0x0100), (SET, 0, 0, 2, 15), *inner]
+    board.load([*program, (DJNZ, 0, 0, 1, 1), (END, step, 0, 0)])
+    board.write("CTRL", START)
+    assert board.watch(2.5) == [0, *3 * [0x0100, 0x0200, 0x0300, 0x0200, 0x0300], 0]
     assert board.read("STATUS") == 0
     assert board.read("ERRORS") == 0
 

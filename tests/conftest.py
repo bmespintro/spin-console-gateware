@@ -79,9 +79,10 @@ class Board:
         self.write("DIG_COMMIT", 1)
 
     def load(self, program):
-        """Write instructions, given as (opcode, delta, mask, value)."""
-        for i, (opcode, delta, mask, value) in enumerate(program):
-            for j, word in enumerate((mask << 16 | value, 0, delta, opcode << 24)):
+        """Write instructions: (opcode, delta, mask, value), plus the register if it has one."""
+        for i, (opcode, delta, mask, value, *register) in enumerate(program):
+            top = opcode << 24 | sum(register) << 16
+            for j, word in enumerate((mask << 16 | value, 0, delta, top)):
                 self.write(PROGRAM + 16 * i + 4 * j, word)
 
     def watch(self, seconds):
