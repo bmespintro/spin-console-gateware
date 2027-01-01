@@ -15,7 +15,7 @@ Software controls the gateware through 32-bit registers, which the board's CPU s
 | --- | --- | --- |
 | `0x4000_0000` | 64 KB | [housekeeping](#housekeeping): identification and LEDs |
 | `0x4001_0000` | 4 KB | [sequencer](#sequencer): time and digital outputs |
-| `0x4001_1000` | 4 KB | [digital output](#digital-output): timed changes |
+| `0x4001_1000` | 4 KB | [digital output](#digital-output): direct digital synth control for debugging |
 | `0x4002_0000` | 32 KB | [program memory](#program-memory): sequencer instructios |
 
 ## Housekeeping
@@ -75,12 +75,18 @@ v0.94 has more registers than this gateware. To avoid confusion, their offsets s
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
-| `0x4001_0010` | [ERRORS](#sequencer) | R | 0 | error flags, bits 7 (FIFO refused) and 0 (late). |
-| `0x4001_0014` | [CLR_ERR](#sequencer) | W | 0 | bit 0, write 1 to reset error register. |
+| `0x4001_0004` | [CTRL](#sequencer) | W | 0 | control register, bits 0 (start), 1 (stop), 3 (clear errors) |
+| `0x4001_000C` | [STATUS](#sequencer) | R | 0 | status flags, bits 0 (running), 1 (decoding), and 3 (any error) |
+| `0x4001_0010` | [ERRORS](#sequencer) | R | 0 | error flags, bits 7 (FIFO refused) and 0 (late) |
+| `0x4001_0014` | [PC](#sequencer) | R | 0 | program counter of the decoder, bits 10:0 |
 | `0x4001_0020` | [T_NOW_LO](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 31:0 |
 | `0x4001_0024` | [T_NOW_HI](#t_now_lo-and-t_now_hi) | R | 0 | current time, bits 47:32 |
 | `0x4001_0048` | [IDLE_DIG](#idle_dig-and-out_state) | R/W | 0 | state of the digital outputs while no sequence runs |
 | `0x4001_0054` | [OUT_STATE](#idle_dig-and-out_state) | R | 0 | current state of the digital outputs |
+
+### `PC`
+
+Program counter of the decoder state machine. This is stepped before opcode decoding, so it usually points to the next insrtuction. I case of an unknown opcode, it is frozen on the offending instruction.
 
 ### `T_NOW_LO` and `T_NOW_HI`
 
@@ -94,11 +100,11 @@ One bit per digital channel, in bits 15:0. `OUT_STATE` shows the idle state unti
 
 ## Digital output
 
-Send one state and deadline into the digital synth FIFO. Used for debugging, will be driven by the sequence decoder in the release version.
+Send one state and deadline into the digital synth FIFO. Used for debugging.
+Only available while the decoder is idle, otherwise the write will be refused.
 
 | Address | Name | Access | Reset | Contents |
 | --- | --- | --- | --- | --- |
-| `0x4001_1000` | [CTRL](#digital-output) | W | – | bit 0: 1 stops, and the outputs return to `IDLE_DIG` |
 | `0x4001_1004` | [DIG_READY](#digital-output) | R | 1 | bit 0: 1 if there is space for another change |
 | `0x4001_1008` | [DIG_FIFO](#digital-output) | R | 0 | number of waiting changes, bits 9:0 |
 | `0x4001_100C` | [DIG_T_LO](#digital-output) | R/W | 0 | deadline in clock cycles, bits 31:0 |

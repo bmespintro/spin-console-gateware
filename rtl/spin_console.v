@@ -93,24 +93,81 @@ module spin_console #(
   // concatenate the user and system LED wires for the output
   assign led_o = {led_status, led_user};
 
-  // ---------------- registers ----------------
-  // Connect the device DNA to the dna wire
-  wire [56:0] dna;
-  device_dna dna_reader (
-    .clk(aclk),
-    .rst(!aresetn),
-    .dna(dna)
+
+
+  // ---------------- AXI multiplexing ----------------
+
+  // Make sure the register handler and the program memory don't fight over
+  // the readout wire. Since they both return 0 for invalid addresses and
+  // their address spaces don't overlab, OR-ing them is enough.
+  wire [31:0] rd_register, rd_memory;
+  assign rd_data = rd_register | rd_memory;
+
+
+
+
+  // ---------------- program emory and decoder ----------------
+
+  wire [127:0] dec_instr;
+  wire [ 10:0] dec_pc;
+  wire         dec_running;
+
+  program_memory program_memory (
+    .clk        (aclk),
+    .wr_en      (wr_en),
+    .wr_addr    (wr_addr),
+    .wr_data    (wr_data),
+    .wr_strb    (wr_strb),
+    .rd_addr    (rd_addr),
+    .rd_data    (rd_memory),
+    .running    (dec_running),
+    .pc         (dec_pc),
+    .instruction(dec_instr)
   );
 
-  // digital outputs
+  wire dig_tx_ready;
+  wire dec_dig_tx_ready = dig_tx_ready;
+  wire dec_start, dec_stop, dec_bad_opcode, dec_dig_tx_valid;
+  wire [63:0] dec_dig_tx;
   wire [15:0] dig_idle;
-  wire [15:0] dig_out;
-  reg  [ 7:0] dig_phys;
 
-  wire dig_ready, dig_stop, dig_commit, dig_late;
-  wire [47:0] dig_deadline;
-  wire [15:0] dig_set;
-  wire [ 9:0] dig_level;
+  decoder #(
+    .T_LEAD(1024)
+  ) decoder (
+    .clk         (aclk),
+    .rst         (!aresetn),
+    .t_now       (t_now),
+    .start       (dec_start),
+    .stop        (dec_stop),
+    .bad_opcode  (dec_bad_opcode),
+    .running     (dec_running),
+    .pc          (dec_pc),
+    .instr       (dec_instr),
+    .dig_idle    (dig_idle),
+    .dig_tx      (dec_dig_tx),
+    .dig_tx_ready(dec_dig_tx_ready),
+    .dig_tx_valid(dec_dig_tx_valid)
+  );
+
+  // ---------------- digital synth ----------------
+
+  // direct debugging registers
+  wire dig_debug_tx_valid;
+  wire [47:0] dig_debug_deadline;
+  wire [15:0] dig_debug_state;
+  wire [63:0] dig_debug_tx = {dig_debug_deadline, dig_debug_state};
+
+  wire [63:0] dig_tx_mux = dec_running ? dec_dig_tx : dig_debug_tx;
+  wire dig_tx_valid_mux = dec_running ? dec_dig_tx_valid : dig_debug_tx_valid;
+  wire dig_debug_tx_ready = dig_tx_ready && (!dec_running);
+
+
+  // digital outputs
+  wire [15:0] dig_out;
+  reg [7:0] dig_phys;
+
+  wire dig_stop, dig_late;
+  wire [9:0] dig_level;
 
 
   digital_channel #(
@@ -118,12 +175,12 @@ module spin_console #(
   ) dig_synth (
     .clk(aclk),
     .rst(!aresetn),
-    .stop(dig_stop),
+    .stop(dig_stop || dec_bad_opcode),
     .t_now(t_now),
     .idle(dig_idle),
-    .rx({dig_deadline, dig_set}),
-    .rx_valid(dig_commit),
-    .rx_ready(dig_ready),
+    .rx(dig_tx_mux),
+    .rx_valid(dig_tx_valid_mux),
+    .rx_ready(dig_tx_ready),
     .level(dig_level),
     .out(dig_out),
     .late(dig_late)
@@ -138,54 +195,58 @@ module spin_console #(
 
   assign dio_o = dig_phys;
 
-  // Make sure the register handler and the program memory don't fight over
-  // the readout wire. Since they both return 0 for invalid addresses and
-  // their address spaces don't overlab, OR-ing them is enough.
-  wire [31:0] rd_register, rd_memory;
-  assign rd_data = rd_register | rd_memory;
+  // ---------------- register API ----------------
+
+  // Connect the device DNA to the dna wire
+  wire [56:0] dna;
+  device_dna dna_reader (
+    .clk(aclk),
+    .rst(!aresetn),
+    .dna(dna)
+  );
+
 
   // tie the config wires into the register handler
   registers #(
     .GATEWARE_VERSION(GATEWARE_VERSION),
     .RELEASE(RELEASE)
   ) regs (
-    .clk(aclk),
-    .rst(!aresetn),
-    .wr_en(wr_en),
+    // basic signals
+    .clk  (aclk),
+    .rst  (!aresetn),
+    .t_now(t_now),
+
+    // AXI
+    .wr_en  (wr_en),
     .wr_addr(wr_addr),
     .wr_data(wr_data),
     .wr_strb(wr_strb),
-    .rd_en(rd_en),
+    .rd_en  (rd_en),
     .rd_addr(rd_addr),
     .rd_data(rd_register),
+
+    // DNA and LED
     .dna(dna),
     .led_status(led_status),
     .led_user(led_user),
-    .t_now(t_now),
+
+    // digital synth debug
     .dig_state(dig_out),
     .dig_idle(dig_idle),
-    .dig_ready(dig_ready),
+    .dig_ready(dig_debug_tx_ready),
     .dig_level(dig_level),
-    .dig_deadline(dig_deadline),
-    .dig_set(dig_set),
+    .dig_deadline(dig_debug_deadline),
+    .dig_set(dig_debug_state),
     .dig_stop(dig_stop),
-    .dig_commit(dig_commit),
-    .dig_late(dig_late)
+    .dig_commit(dig_debug_tx_valid),
+    .dig_late(dig_late),
+
+    // decoder
+    .dec_running(dec_running),
+    .dec_start(dec_start),
+    .dec_stop(dec_stop),
+    .dec_pc(dec_pc),
+    .dec_bad_opcode(dec_bad_opcode)
   );
 
-  wire [127:0] instr;
-  wire unused = &{1'b0, instr};
-
-  program_memory program_memory (
-    .clk        (aclk),
-    .wr_en      (wr_en),
-    .wr_addr    (wr_addr),
-    .wr_data    (wr_data),
-    .wr_strb    (wr_strb),
-    .rd_addr    (rd_addr),
-    .rd_data    (rd_memory),
-    .running    (1'b0),       // Never running for now
-    .pc         (11'd0),
-    .instruction(instr)
-  );
 endmodule

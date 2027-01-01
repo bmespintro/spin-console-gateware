@@ -10,8 +10,6 @@
 //
 // Opcodes (WIP):
 //  - 0x00 WAIT: do nothing
-//    bits 119:48 are reserved
-//    bits 47:0 represent the wait duration in clock cycles
 //  - 0x01 DIG: digital outputs
 //    bits 119:96: reserved (idea: encode a*t + b with workspaces for time?)
 //    bits 95:64: duration in clock cycles
@@ -19,10 +17,8 @@
 //    bits 31:16: output mask (which outputs to change)
 //    bits 15:0: output state
 //  - 0xFE GOTO: jump to memory address unconditionally
-//    bits 119:11: reserved
 //    bits 10:0: target location
 //  - 0xFF END: stop execution
-//    bits 119:0: reserved
 
 module decoder #(
   parameter [47:0] T_LEAD = 1024  // Put deadlines ~8 us in the future to prefill the FIFOs
@@ -144,6 +140,8 @@ module decoder #(
             default: begin
               // raise flag for unknown opcode
               bad_opcode <= 1'b1;
+              // preserve the program counter to make debugging easier
+              pc <= pc;
               // return to idle
               state <= ST_IDLE;
             end
