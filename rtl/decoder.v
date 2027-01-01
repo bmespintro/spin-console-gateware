@@ -49,11 +49,12 @@ module decoder #(
   // ---------------- constants ----------------
 
   // states
-  localparam [2:0] ST_IDLE     = 3'h0,
-				   ST_READ     = 3'h1,
-				   ST_DECODE   = 3'h2,
-				   ST_SEND_DIG = 3'h3,
-	               ST_SEND_END = 3'h4;
+  localparam [2:0] ST_IDLE       = 3'h0,
+				   ST_READ       = 3'h1,
+				   ST_DECODE    = 3'h2,
+				   ST_SEND_DIG  = 3'h3,
+	               ST_SEND_END = 3'h4,
+			       ST_FETCH    = 3'h5;
   // opcodes
   localparam [7:0] OP_WAIT = 8'h00, OP_DIG = 8'h01, OP_GOTO = 8'hFE, OP_END = 8'hFF;
 
@@ -61,16 +62,26 @@ module decoder #(
   // ---------------- wiring ----------------
 
   // local state variables
-  reg [2:0] state;
-  reg [47:0] cursor;
-  reg [15:0] dig_state;
+  reg [  2:0] state;
+  reg [ 15:0] dig_state;
 
+  // cursor
+  (* use_dsp = "yes" *)reg [ 47:0] cursor;
+
+  // pipelined instructions, prefetched by pc
+  reg [127:0] instr_q;
+  always @(posedge clk) instr_q <= instr;
   // partially decoded instruction
-  wire [7:0] opcode = instr[127:120];
-  wire [47:0] delta = {16'b0, instr[95:64]};
+  wire [7:0] opcode = instr_q[127:120];
+  wire [47:0] delta = {16'b0, instr_q[95:64]};
+
+  // combine the time jump into a single expression so it can be evaluated
+  // outside the state machine and improve timing
+  wire idle = state == ST_IDLE;
+  wire [47:0] next_cursor = (idle ? t_now : cursor) + (idle ? T_LEAD : delta);
 
   // unused instruction bits
-  wire unused = &{1'b0, instr[119:96], instr[63:32]};
+  wire unused = &{1'b0, instr[119:96], instr[63:32], instr_q[119:96], instr_q[63:32]};
 
   // running indicator towards program memory
   assign running      = state != ST_IDLE;
@@ -98,24 +109,44 @@ module decoder #(
           if (start) begin
             dig_state <= dig_idle;  // save digital state at start
             pc        <= 11'b0;  // reset program counter
-            cursor    <= t_now + T_LEAD;  // set up delayed cursor
-            state     <= ST_READ;  // give the memory time to fetch the new instruction
+            cursor    <= next_cursor;  // set up delayed cursor
+            state     <= ST_FETCH;  // give the memory time to fetch the new instruction
           end
         end
 
-        ST_READ: state <= ST_DECODE; // the memory read is complete now, proceed to decode
+        ST_FETCH: begin
+          // This state only serves as an extra delay step in case the
+          // prefetched instruction can't be used (at state machine start or
+          // after a jump, for instance).
+          // The caller of this state has already set the program counter,
+          // but the memory is still emitting the value associated with the
+          // prefetched one. Once this cycle is done and the state machines
+          // moves on to READ, the instruction at the desired address will
+          // be emitted and latched into instr_q.
+          state <= ST_READ;
+        end
+
+        ST_READ: begin
+          // By this point, the read-ahead program counter has reached the
+          // memory, which is sending the next instructions. During this cycle,
+          // it's being latched into instr_q.
+          // Stepping the program counter allows the next instruction
+          // to be fetched while the currently latched one is executing,
+          // saving a fetch cycle.
+          pc <= pc + 1'b1;
+          state <= ST_DECODE;
+        end
+
 
         ST_DECODE: begin
           // jump the time cursor forward for the next operation
-          cursor <= cursor + delta;
-          // step the program counter, a jump can override it
-          pc     <= pc + 1'b1;
+          cursor <= next_cursor;
 
           case (opcode)
             OP_WAIT: state <= ST_READ; // the cursor was already perturbed, so do nothing
             OP_DIG: begin
               // calculate and save the new state
-              dig_state <= dig_new(dig_state, instr[31:16], instr[15:0]);
+              dig_state <= dig_new(dig_state, instr_q[31:16], instr_q[15:0]);
 
               // Proceed to the send state, which spins until there is a free
               // slot in the FIFO. Since the valid flag is true while in that state,
@@ -124,8 +155,8 @@ module decoder #(
             end
 
             OP_GOTO: begin
-              pc    <= instr[10:0];
-              state <= ST_READ;
+              pc    <= instr_q[10:0];
+              state <= ST_FETCH;
             end
 
             OP_END: begin
@@ -140,8 +171,9 @@ module decoder #(
             default: begin
               // raise flag for unknown opcode
               bad_opcode <= 1'b1;
-              // preserve the program counter to make debugging easier
-              pc <= pc;
+              // undo the prefetch, so during debugging the pc points to the
+              // illegal instruction
+              pc <= pc - 1'b1;
               // return to idle
               state <= ST_IDLE;
             end
@@ -153,7 +185,12 @@ module decoder #(
           // The tx_valid flag is raised while in this state, so a pulse of
           // tx_ready counts as an acknowledgement of the handoff.
           // Always takes at least one cycle, so a READ is unnecessary.
-          if (dig_tx_ready) state <= ST_DECODE;
+          if (dig_tx_ready) begin
+            // Step the program counter to fetch the next instruction while
+            // the next decode step is running.
+            pc <= pc + 1'b1;
+            state <= ST_DECODE;
+          end
         end
 
         ST_SEND_END: begin
