@@ -10,13 +10,18 @@ DNA_LO = 0x0_0004
 DNA_HI = 0x0_0008
 LED = 0x0_0030
 VERSION = 0x0_006C
+CTRL = 0x1_0004
+STATUS = 0x1_000C
 ERRORS = 0x1_0010
-CLR_ERR = 0x1_0014
+PC = 0x1_0014
 T_NOW_LO = 0x1_0020
 T_NOW_HI = 0x1_0024
 IDLE_DIG = 0x1_0048
 OUT_STATE = 0x1_0054
 DIG_COMMIT = 0x1_1018
+
+# bits of CTRL
+START, STOP, CLEAR_ERRORS = 0b0001, 0b0010, 0b1000
 
 
 async def start(dut):
@@ -24,6 +29,8 @@ async def start(dut):
     for port in ("wr_en", "wr_addr", "wr_data", "wr_strb", "rd_en", "rd_addr"):
         getattr(dut, port).value = 0
     for port in ("dna", "led_status", "t_now", "dig_state", "dig_ready", "dig_late", "dig_level"):
+        getattr(dut, port).value = 0
+    for port in ("dec_running", "dec_pc", "dec_bad_opcode"):
         getattr(dut, port).value = 0
     dut.rst.value = 1
     Clock(dut.clk, 8, "ns").start()
@@ -122,7 +129,7 @@ async def ignores_unused_addresses(dut, address):
 
 @cocotb.test
 async def late_stays_until_cleared(dut):
-    """One cycle of dig_late sets bit 0 of ERRORS, and only CLR_ERR clears it."""
+    """One cycle of dig_late sets bit 0 of ERRORS, and only CLEAR_ERRORS clears it."""
     await start(dut)
     assert await read(dut, ERRORS) == 0
     dut.dig_late.value = 1
@@ -130,7 +137,7 @@ async def late_stays_until_cleared(dut):
     dut.dig_late.value = 0
     await ClockCycles(dut.clk, 5, FallingEdge)
     assert await read(dut, ERRORS) == 0x01
-    await write(dut, CLR_ERR, 1)
+    await write(dut, CTRL, CLEAR_ERRORS)
     await FallingEdge(dut.clk)
     assert await read(dut, ERRORS) == 0
 
@@ -153,8 +160,63 @@ async def refused_only_without_space(dut):
 async def new_error_survives_clearing(dut):
     """An error in the same cycle as the clear is not lost."""
     await start(dut)
-    await write(dut, CLR_ERR, 1)
+    await write(dut, CTRL, CLEAR_ERRORS)
     dut.dig_late.value = 1
     await FallingEdge(dut.clk)
     dut.dig_late.value = 0
     assert await read(dut, ERRORS) == 0x01
+
+
+@cocotb.test
+async def unknown_opcode_sets_its_flag(dut):
+    """One cycle of dec_bad_opcode sets bit 4 of ERRORS."""
+    await start(dut)
+    dut.dec_bad_opcode.value = 1
+    await FallingEdge(dut.clk)
+    dut.dec_bad_opcode.value = 0
+    await FallingEdge(dut.clk)
+    assert await read(dut, ERRORS) == 0x10
+
+
+@cocotb.test
+async def start_and_stop_are_single_pulses(dut):
+    """START and STOP reach the decoder for exactly one cycle, and only their own output."""
+    await start(dut)
+    for bits, expected in ((START, (1, 0)), (STOP, (0, 1)), (CLEAR_ERRORS, (0, 0))):
+        await write(dut, CTRL, bits)
+        seen = [0, 0]
+        for _ in range(5):
+            seen[0] += int(dut.dec_start.value)
+            seen[1] += int(dut.dec_stop.value)
+            await FallingEdge(dut.clk)
+        assert tuple(seen) == expected
+
+
+@cocotb.test
+async def status_shows_decoding_and_running(dut):
+    """DECODING is the decoder alone, RUNNING lasts until the last change has played."""
+    await start(dut)
+    for decoding, changes, expected in ((0, 0, 0b00), (1, 0, 0b11), (1, 5, 0b11), (0, 1, 0b01)):
+        dut.dec_running.value = decoding
+        dut.dig_level.value = changes
+        await ClockCycles(dut.clk, 2, FallingEdge)
+        assert await read(dut, STATUS) == expected
+
+
+@cocotb.test
+async def status_shows_any_error(dut):
+    """Bit 3 of STATUS is 1 as long as there is an error."""
+    await start(dut)
+    dut.dig_late.value = 1
+    await FallingEdge(dut.clk)
+    dut.dig_late.value = 0
+    await FallingEdge(dut.clk)
+    assert await read(dut, STATUS) == 0b1000
+
+
+@cocotb.test
+async def program_counter_can_be_read(dut):
+    """PC has all 11 bits."""
+    await start(dut)
+    dut.dec_pc.value = 0x5A5
+    assert await read(dut, PC) == 0x5A5

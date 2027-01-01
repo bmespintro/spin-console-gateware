@@ -20,6 +20,11 @@ PAGE = (Path(__file__).parent.parent / "docs" / "registers.md").read_text()
 ROWS = re.findall(r"^\| `(0x\w+)` \| \[(\w+)\]", PAGE, re.MULTILINE)
 REGISTERS = {name: int(address, 16) - 0x4000_0000 for address, name in ROWS}
 
+PROGRAM = 0x2_0000  # offset of the program memory
+
+# bits of CTRL
+START, STOP, CLEAR_ERRORS = 0b0001, 0b0010, 0b1000
+
 # This part runs on the board. A line with an offset reads that register, and a line with an
 # offset and a value writes it. Only reads get an answer, so many writes can follow each other
 # without waiting for the network.
@@ -73,11 +78,27 @@ class Board:
         self.write("DIG_STATE", state)
         self.write("DIG_COMMIT", 1)
 
+    def load(self, program):
+        """Write instructions, given as (opcode, delta, mask, value)."""
+        for i, (opcode, delta, mask, value) in enumerate(program):
+            for j, word in enumerate((mask << 16 | value, 0, delta, opcode << 24)):
+                self.write(PROGRAM + 16 * i + 4 * j, word)
+
+    def watch(self, seconds):
+        """Return the states that the outputs go through."""
+        states = [self.read("OUT_STATE")]
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            state = self.read("OUT_STATE")
+            if state != states[-1]:
+                states.append(state)
+        return states
+
     def reset(self):
         self.write("IDLE_DIG", 0)
-        self.write("CTRL", 1)
+        self.write("CTRL", STOP)
         self.write("LED", 0)
-        self.write("CLR_ERR", 1)
+        self.write("CTRL", CLEAR_ERRORS)
 
     def wait_until(self, deadline):
         while self.now() < deadline:

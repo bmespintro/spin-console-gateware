@@ -17,6 +17,7 @@ MODULES = [
     "digitalio",
     "digital_channel",
     "program_memory",
+    "decoder",
     "spin_console",
 ]
 

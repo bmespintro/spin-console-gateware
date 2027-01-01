@@ -12,15 +12,22 @@ ID = 0x0_0000
 DNA_LO = 0x0_0004
 DNA_HI = 0x0_0008
 LED = 0x0_0030
+CTRL = 0x1_0004
+STATUS = 0x1_000C
 ERRORS = 0x1_0010
 IDLE_DIG = 0x1_0048
-CTRL = 0x1_1000
 DIG_FIFO = 0x1_1008
 DIG_T_LO = 0x1_100C
 DIG_T_HI = 0x1_1010
 DIG_STATE = 0x1_1014
 DIG_COMMIT = 0x1_1018
 PROGRAM = 0x2_0000
+
+# bits of CTRL
+START, STOP = 0b01, 0b10
+
+# opcodes, not final
+DIG, GOTO, END = 0x01, 0xFE, 0xFF
 
 # An AXI access without an answer would wait forever, so every test has a time limit.
 LIMIT = {"timeout_time": 100, "timeout_unit": "us"}
@@ -78,6 +85,26 @@ async def queue(dut, deadline, state):
     await write(dut, DIG_COMMIT, 1)
 
 
+async def load(dut, program):
+    """Write instructions, given as (opcode, delta, mask, value)."""
+    for i, (opcode, delta, mask, value) in enumerate(program):
+        for j, word in enumerate((mask << 16 | value, 0, delta, opcode << 24)):
+            await write(dut, PROGRAM + 16 * i + 4 * j, word)
+
+
+async def record(dut, cycles):
+    """Watch the pins and return [state, number of cycles] for every state."""
+    states = []
+    for _ in range(cycles):
+        pins = int(dut.dio_o.value)
+        if states and states[-1][0] == pins:
+            states[-1][1] += 1
+        else:
+            states.append([pins, 1])
+        await FallingEdge(dut.aclk)
+    return states
+
+
 async def pins_at(dut, time):
     """Wait until the given time and return the pins."""
     assert int(dut.t_now.value) <= time, "this time is already over"
@@ -122,7 +149,7 @@ async def stop_brings_back_the_idle_state(dut):
     await queue(dut, 200, 0x3C)
     await queue(dut, 1000, 0x55)
     assert await pins_at(dut, 300) == 0x3C
-    await write(dut, CTRL, 1)
+    await write(dut, CTRL, STOP)
     assert await pins_at(dut, 400) == 0xA5
     assert await pins_at(dut, 1100) == 0xA5
     assert await read(dut, DIG_FIFO) == 0
@@ -158,3 +185,56 @@ async def program_memory_is_connected(dut):
     for offset in (0x0, 0x4, 0x30, 0x7FFC):
         assert await read(dut, PROGRAM + offset) == 0xABCD_0000 + offset
     assert await read(dut, LED) == 0x05
+
+
+@cocotb.test(**LIMIT)
+async def program_plays_on_the_pins(dut):
+    """A program from the CPU plays with the right lengths, and a second time after that."""
+    await start(dut)
+    await write(dut, IDLE_DIG, 0x80)
+    await load(dut, [(DIG, 0, 0x0F, 1), (DIG, 10, 0x0F, 2), (DIG, 5, 0x0F, 3), (END, 7, 0, 0)])
+    for _ in range(2):
+        await write(dut, CTRL, START)
+        before, *states, after = await record(dut, 1200)
+        assert before[0] == after[0] == 0x80
+        assert states == [[0x81, 10], [0x82, 5], [0x83, 7]]
+    assert await read(dut, STATUS) == 0
+    assert await read(dut, ERRORS) == 0
+
+
+@cocotb.test(**LIMIT)
+async def stop_ends_an_endless_loop(dut):
+    """STOP halts the decoder, drops its waiting changes and brings back the idle state."""
+    await start(dut)
+    await write(dut, IDLE_DIG, 0x80)
+    await load(dut, [(DIG, 20, 0x0F, 1), (DIG, 20, 0x0F, 2), (GOTO, 0, 0, 0)])
+    await write(dut, CTRL, START)
+    assert len(await record(dut, 3000)) > 90
+    await write(dut, CTRL, STOP)
+    await ClockCycles(dut.aclk, 3, FallingEdge)
+    assert await record(dut, 1500) == [[0x80, 1500]]
+    assert await read(dut, STATUS) == 0
+    assert await read(dut, ERRORS) == 0
+
+
+@cocotb.test(**LIMIT)
+async def start_waits_for_the_last_change(dut):
+    """START is ignored until the last change of the program before has played."""
+    await start(dut)
+    await load(dut, [(DIG, 0, 0x0F, 1), (END, 3000, 0, 0)])
+    await write(dut, CTRL, START)
+    await ClockCycles(dut.aclk, 1500, FallingEdge)
+    assert await read(dut, STATUS) == 0b0001  # the decoder is done, but the pins are not
+    await write(dut, CTRL, START)
+    assert [state for state, _ in await record(dut, 6000)] == [1, 0]
+    assert await read(dut, ERRORS) == 0
+
+
+@cocotb.test(**LIMIT)
+async def unknown_opcode_switches_off(dut):
+    """An unknown opcode drops all changes before it and sets its error flag."""
+    await start(dut)
+    await load(dut, [(DIG, 0, 0xFF, 1), (0x77, 10, 0, 0)])
+    await write(dut, CTRL, START)
+    assert await record(dut, 1500) == [[0, 1500]]
+    assert await read(dut, ERRORS) == 0x10

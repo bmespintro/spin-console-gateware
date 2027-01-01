@@ -13,6 +13,12 @@ import time
 
 SECOND = 125_000_000  # clock cycles
 
+# bits of CTRL
+START, STOP = 0b01, 0b10
+
+# opcodes, not final
+DIG, GOTO, END = 0x01, 0xFE, 0xFF
+
 
 def test_version(board):
     """ID and VERSION belong to the bitstream that was just built."""
@@ -82,13 +88,7 @@ def test_full_fifo(board):
     assert board.read("DIG_FIFO") == 17
     assert board.read("ERRORS") == 0x80
     assert board.now() < deadline, "the connection is too slow for this test"
-    states = [0]
-    end = time.monotonic() + 3.5
-    while time.monotonic() < end:
-        state = board.read("OUT_STATE")
-        if state != states[-1]:
-            states.append(state)
-    assert states == [i << 8 for i in range(18)]
+    assert board.watch(3.5) == [i << 8 for i in range(18)]
 
 
 def test_stop(board):
@@ -98,7 +98,7 @@ def test_stop(board):
         board.queue(board.now() + 60 * SECOND + i, 0xFF00)
     assert board.read("DIG_FIFO") == 5
     assert board.read("OUT_STATE") == 0x3C00
-    board.write("CTRL", 1)
+    board.write("CTRL", STOP)
     assert board.read("DIG_FIFO") == 0
     assert board.read("OUT_STATE") == 0
 
@@ -111,3 +111,34 @@ def test_program_memory(board):
         board.write(offset, word)
     for offset, word in words.items():
         assert board.read(offset) == word
+
+
+def test_program(board):
+    """A program plays all its states once, and everything is off afterwards."""
+    half = SECOND // 2
+    board.load([(DIG, half, 0x0F00, 0x0100), (DIG, half, 0xF000, 0x2000), (END, half, 0, 0)])
+    board.write("CTRL", START)
+    assert board.watch(2) == [0, 0x0100, 0x2100, 0]
+    assert board.read("STATUS") == 0
+    assert board.read("ERRORS") == 0
+
+
+def test_endless_program(board):
+    """A loop goes on until STOP, which halts the decoder and the outputs."""
+    step = SECOND // 10
+    board.load([(DIG, step, 0xFF00, 0x0100), (DIG, step, 0xFF00, 0x0200), (GOTO, 0, 0, 0)])
+    board.write("CTRL", START)
+    assert len(board.watch(3)) > 25
+    assert board.read("STATUS") == 0b0011  # decoding and running
+    board.write("CTRL", STOP)
+    assert board.watch(1) == [0]
+    assert board.read("STATUS") == 0
+    assert board.read("ERRORS") == 0
+
+
+def test_unknown_opcode(board):
+    """An unknown opcode drops everything before it and sets its error flag."""
+    board.load([(DIG, SECOND // 2, 0xFF00, 0x0100), (0x77, 0, 0, 0)])
+    board.write("CTRL", START)
+    assert board.watch(1) == [0]
+    assert board.read("ERRORS") == 0x10
